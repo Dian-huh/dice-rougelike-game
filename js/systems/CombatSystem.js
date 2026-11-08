@@ -97,6 +97,20 @@ export class CombatSystem {
                 }
             }
         }
+        // 哥布林狂戰士：每次造成傷害時35%機率使目標破防
+        if (attacker && attacker.hitBreakArmorChance && target.hp > 0 && Math.random() < attacker.hitBreakArmorChance) {
+            target.armorHits = target.armorMax || 0;
+            target.isVulnerable = true;
+            safeLog(`💢 ${attacker.name} 的【破防衝擊】發動！${target.name} 的護甲崩潰，進入【破防】狀態！`);
+        }
+        // 哥布林斥侯：攻擊有流血或劇毒的目標時，50%機率給予目標2T冰結
+        if (attacker && attacker.hitFreezeOnDotChance && target.hp > 0) {
+            const targetHasDot = (target.bleedStacks > 0) || (target.poisonTurns > 0);
+            if (targetHasDot && Math.random() < attacker.hitFreezeOnDotChance) {
+                this.applyFreeze(target, 2, 2, safeLog);
+                safeLog(`❄️ ${attacker.name} 的【狩獵本能】發動！${target.name} 有流血/劇毒，附加 2 層【冰結】(2回合)！`);
+            }
+        }
     }
 
     // 融合：partner 與自己都存活且 CT 皆滿時，兩者消失並生成 fusionResultId，立刻對玩家造成全體爆擊傷害

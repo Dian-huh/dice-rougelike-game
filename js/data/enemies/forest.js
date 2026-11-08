@@ -1,6 +1,7 @@
 // js/data/enemies/forest.js
 import { BASE_ENEMY } from './baseEnemy.js';
-import { summonMove, allyMsg } from './sharedMoves.js';
+import { summonMove, allyMsg, critDamage } from './sharedMoves.js';
+import { EffectEngine } from '../../systems/EffectEngine.js';
 
 
 // 黑龍招式（Break 池與常規池共用，避免重複貼同一份宣告）
@@ -190,6 +191,220 @@ export const FOREST_ENEMIES = {
         }
     }),
     
+    'goblin_berserker': Object.assign(Object.create(BASE_ENEMY), {
+        id: 'goblin_berserker',
+        name: '🪓 哥布林狂戰士',
+        maxHp: 40,
+        hp: 40,
+        atk: 5,
+        critBonus: 2,
+        critChance: 0.15,
+        ct: 0,
+        maxCt: 3,
+        od: 0,
+        maxOd: 5,
+        speedBonus: 1,
+        speedDiceSides: 10,
+        hitBreakArmorChance: 0.35,  // 攻擊時有35%機率使目標破防
+        initialEffects: [
+            { id: 'desperation_ratio', stacks: 1 } // 自帶背水加護
+        ],
+        onSpawn(self, enemies, log) {
+            if (!EffectEngine.getEntry(self, 'desperation_ratio')) {
+                EffectEngine.addStacks(self, 'desperation_ratio', 1);
+            }
+        },
+
+        getIntent(turnCount, speedDice, self) {
+            const normalPool = [
+                this.basicAttack(),
+                {
+                    id: 'ROAR',
+                    type: 'SPECIAL',
+                    desc: '📢 怒吼 (我方全體攻擊力+2、暴擊機率+10%，給予敵方全體威壓1回合)',
+                    effects: ['selfBuff', 'status'],
+                    selfBuffTo: 'allies',
+                    selfBuff: { atk: 2, critChance: 0.1 },
+                    selfBuffMsg: (c) => `📢 ${c.attacker.name} 發動【怒吼】！我方全體攻擊力+2，暴擊機率+10%！`,
+                    statusTo: 'hero',
+                    status: [{ type: 'pressure', turns: 1 }],
+                    statusMsg: (c) => `😱 ${c.target.name} 受到威懾，陷入【威壓】(1回合)！`
+                },
+                {
+                    id: 'WILD_THRASH',
+                    type: 'ATTACK',
+                    desc: `🔨 亂砸 (執行 3 次 ${this.atk} 點傷害，然後造成 1 次全體爆擊傷害)`,
+                    run: (c) => {
+                        c.log(`🔨 ${c.attacker.name} 發動【亂砸】！狂暴地連續揮擊！`);
+                        const baseAtk = c.cs.getEffectiveEnemyAtk(c.attacker);
+                        for (let i = 0; i < 3; i++) {
+                            if (c.target.hp <= 0) break;
+                            c.log(`🔨 第 ${i + 1} 次重擊！`);
+                            let strikeDmg = baseAtk;
+                            const isCrit = c.attacker.isOD || (typeof c.attacker.rollCrit === 'function' && c.attacker.rollCrit());
+                            if (isCrit) {
+                                strikeDmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
+                                c.log(`💥 重擊觸發暴擊！`);
+                            }
+                            c.cs.applyDamageToTarget(c.target, strikeDmg, c.log, c.enemies, c.attacker);
+                        }
+                        if (c.target.hp > 0) {
+                            c.log(`💥 凝聚狂暴力量，發動終結全體爆擊！`);
+                            const critDmg = critDamage(c);
+                            c.cs.applyDamageToTarget(c.target, critDmg, c.log, c.enemies, c.attacker);
+                        }
+                    }
+                }
+            ];
+
+            // 1. Break 狀態：僅能執行一般行動
+            if (this.isBreak) {
+                return Phaser.Utils.Array.GetRandom(normalPool);
+            }
+
+            const warbandMove = {
+                id: 'GOBLIN_WARBAND',
+                type: 'SPECIAL',
+                consumeCt: 3,
+                desc: '👺 哥布林戰鬥團 (消耗3CT，召喚2個哥布林斥侯與1個哥布林薩滿，我方全體獲得10點格擋)',
+                effects: ['summon', 'block'],
+                summon: ['goblin_scout', 'goblin_scout', 'goblin_shaman'],
+                summonIcon: '👺',
+                summonCapNotice: true,
+                summonMsg: (c) => `📢 ${c.attacker.name} 發動【哥布林戰鬥團】！率領斥侯與薩滿發起總攻！`,
+                blockTo: 'allies',
+                block: 10,
+                blockMsg: (c) => `🛡️ 戰鬥團陣型展開，我方全體獲得 10 點格擋！`
+            };
+
+            const ramMove = {
+                id: 'RAM_ATTACK',
+                type: 'SPECIAL',
+                consumeCt: 1,
+                desc: '💥 衝撞 (消耗1CT，造成單體爆擊傷害並給予目標暈眩)',
+                effects: ['damage', 'status'],
+                openMsg: (c) => `💥 ${c.attacker.name} 發動【衝撞】！以狂暴之勢猛烈撞擊！`,
+                damage: critDamage,
+                status: [{ type: 'stun', turns: 2 }],
+                statusMsg: (c) => `💫 ${c.target.name} 被強大衝擊震懾，陷入【暈眩】(2回合)！`
+            };
+
+            // 2. 特殊行動判定
+            if (this.ct >= 3) {
+                if (Math.random() < 0.6) return warbandMove;
+            }
+
+            const pool = [...normalPool];
+            if (this.ct >= 3) pool.push(warbandMove);
+            if (this.ct >= 1) pool.push(ramMove);
+
+            return Phaser.Utils.Array.GetRandom(pool);
+        }
+    }),
+
+    'goblin_scout': Object.assign(Object.create(BASE_ENEMY), {
+        id: 'goblin_scout',
+        name: '🗡️ 哥布林斥侯',
+        maxHp: 15,
+        hp: 15,
+        atk: 2,
+        critBonus: 2,
+        critChance: 0.15,
+        ct: 0,
+        maxCt: 2,
+        od: 0,
+        maxOd: 3,
+        speedBonus: 3,
+        speedDiceSides: 12,
+        hitFreezeOnDotChance: 0.5, // 攻擊有流血或劇毒的敵人時50%機率給予2T冰結
+
+        getIntent(turnCount, speedDice, self) {
+            const normalPool = [
+                this.basicAttack(),
+                {
+                    id: 'SNEAK_ATTACK',
+                    type: 'ATTACK',
+                    desc: `🗡️ 偷襲 (使敵方單體破防並造成 ${this.atk} 點傷害)`,
+                    effects: ['breakArmor', 'attack'],
+                    value: this.atk,
+                    canCrit: true,
+                    breakArmorMsg: (c) => `🗡️ ${c.attacker.name} 潛入陰影發動【偷襲】！${c.target.name} 護甲崩潰進入【破防】狀態！`
+                },
+                {
+                    id: 'KNIFE_THROW',
+                    type: 'ATTACK',
+                    desc: `🗡️ 小刀投擲 (造成 2 次 ${this.atk} 點傷害，並隨機給予 5 層流血或 5 回合劇毒)`,
+                    run: (c) => {
+                        c.log(`🗡️ ${c.attacker.name} 發動【小刀投擲】！`);
+                        const baseAtk = c.cs.getEffectiveEnemyAtk(c.attacker);
+                        for (let i = 0; i < 2; i++) {
+                            if (c.target.hp <= 0) break;
+                            let dmg = baseAtk;
+                            const isCrit = c.attacker.isOD || (typeof c.attacker.rollCrit === 'function' && c.attacker.rollCrit());
+                            if (isCrit) {
+                                dmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
+                                c.log(`💥 第 ${i + 1} 刀暴擊！`);
+                            }
+                            c.cs.applyDamageToTarget(c.target, dmg, c.log, c.enemies, c.attacker);
+                        }
+                        if (c.target.hp > 0) {
+                            if (Math.random() < 0.5) {
+                                c.target.bleedStacks = (c.target.bleedStacks || 0) + 5;
+                                c.log(`🩸 飛刀造成嚴重割傷，${c.target.name} 附加 5 層【流血】！`);
+                            } else {
+                                c.target.poisonTurns = Math.max(c.target.poisonTurns || 0, 5);
+                                c.log(`🤢 飛刀淬有猛毒，${c.target.name} 陷入【劇毒】(5回合)！`);
+                            }
+                        }
+                    }
+                }
+            ];
+
+            // 1. Break 狀態：僅能執行一般行動
+            if (this.isBreak) {
+                return Phaser.Utils.Array.GetRandom(normalPool);
+            }
+
+            const ambushMove = {
+                id: 'AMBUSH',
+                type: 'SPECIAL',
+                consumeCt: this.maxCt,
+                desc: '🌲 埋伏 (消耗全部CT，召喚 1 個哥布林斥侯與 1 個哥布林)',
+                effects: ['summon'],
+                summon: ['goblin_scout', 'goblin'],
+                summonIcon: '👺',
+                summonCapNotice: true,
+                summonMsg: (c) => `🌲 ${c.attacker.name} 發動【埋伏】！林間哨聲響起，呼叫斥侯與哥布林支援！`
+            };
+
+            const trapMove = {
+                id: 'TRAP',
+                type: 'SPECIAL',
+                consumeCt: 1,
+                desc: `🪤 陷阱 (消耗1CT，造成 ${this.atk} 點傷害並給予 3 層流血與 3 回合劇毒)`,
+                effects: ['attack', 'status'],
+                value: this.atk,
+                canCrit: true,
+                openMsg: (c) => `🪤 ${c.attacker.name} 發動【陷阱】！引爆隱藏機關！`,
+                status: [
+                    { type: 'bleed', stacks: 3 },
+                    { type: 'poison', turns: 3 }
+                ]
+            };
+
+            // 2. 特殊行動判定：滿 CT 時有 50% 機率發動埋伏
+            if (this.ct >= this.maxCt && Math.random() < 0.5) {
+                return ambushMove;
+            }
+
+            const pool = [...normalPool];
+            if (this.ct >= this.maxCt) pool.push(ambushMove);
+            if (this.ct >= 1) pool.push(trapMove);
+
+            return Phaser.Utils.Array.GetRandom(pool);
+        }
+    }),
+
     //boss--------------------------------------------------------------
 
     'black_dragon': BLACK_DRAGON_DATA,

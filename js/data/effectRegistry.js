@@ -262,6 +262,8 @@ export const EFFECT_REGISTRY = {
     // 復仇用的比例版背水：每損失 20% 最大血量，攻擊/速度/爆擊 +2（避免被區域血量倍率放大成天文數字）
     desperation_ratio: {
         category: 'BLESSING',
+        displayName: '背水加護',
+        getStatusText: (entry) => `背水加護 x${entry.stacks} (每損失20%生命值，攻擊/速度/爆擊+${2 * entry.stacks})`,
         liveStatModifier: (entity, entry, statName) => {
             if (!['atk', 'speed', 'crit'].includes(statName)) return 0;
             const missing = Math.max(0, (entity.maxHp || 0) - (entity.hp || 0));

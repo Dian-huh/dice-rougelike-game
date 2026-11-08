@@ -43,7 +43,7 @@ export function createEnemyInstance(enemyId, scaleTier = 0) {
         scaleTier: tier,   // 供召喚等「中途生成敵人」的邏輯繼承同一等級
         block: 0,
         armorHits: 0,
-        activeEffects: []
+        activeEffects: (config.initialEffects || []).map(e => ({ ...e }))
     });
 
     if (instance.getIntent.length !== 3) {

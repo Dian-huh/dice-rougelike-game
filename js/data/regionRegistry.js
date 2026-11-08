@@ -13,8 +13,8 @@ export const REGION_REGISTRY = {
         floorRange: [5, 10],
         nodeCountRange: [1, 4],
         nodeTypeWeights: { BATTLE: 2, EVENT: 1, REST: 1 },
-        enemyPool: { theme: ['goblin', 'goblin_shaman'] },
-        eliteEnemy: 'goblin_shaman',   // 🟢 暫定用現有薩滿當菁英，之後想換更強變體再調整這一行即可
+        enemyPool: { theme: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+        eliteEnemy: 'goblin_berserker',   // 🟢 暫定用現有薩滿當菁英，之後想換更強變體再調整這一行即可
         regionBoss: 'black_dragon'
     },
     region_boundary: {
