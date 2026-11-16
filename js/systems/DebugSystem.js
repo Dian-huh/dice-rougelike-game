@@ -85,6 +85,10 @@ function makeTestHero() {
     return h;
 }
 
+function makeTestParty(n = 1) {
+    return Array.from({ length: n }, () => makeTestHero());
+}
+
 const SNAP_FIELDS = ['id', 'hp', 'maxHp', 'block', 'ct', 'od', 'maxOd', 'isOD', 'isBreak', 'isFlying',
     'dodgeCount', 'bleedStacks', 'poisonTurns', 'gold', 'stolenGold', 'isVulnerable', 'armorHits',
     'atk', 'critBonus', 'critChance', 'speedBonus', 'phase', 'chargeTurns', 'heroicTurns', 'rageTurns',
@@ -135,7 +139,7 @@ function discoverCases(enemyId) {
 
 function runCase(c, tier, variant = 'base') {
     const key = caseKey(c, tier, variant);
-    const prev = { hero: CombatSystem._activeHero, enemies: CombatSystem._activeEnemies, log: CombatSystem._battleLog };
+    const prev = { party: CombatSystem._activeParty, enemies: CombatSystem._activeEnemies, log: CombatSystem._battleLog };
     const logs = [];
     const log = (m) => logs.push(String(m));
     const result = withSeed(`run|${key}`, () => {
@@ -159,7 +163,7 @@ function runCase(c, tier, variant = 'base') {
         } catch (e) { err = String((e && e.message) || e); }
         return { err, log: logs, hero: snapEntity(hero), enemies: enemies.map(snapEntity) };
     });
-    CombatSystem._activeHero = prev.hero;
+    CombatSystem._activeParty = prev.party;
     CombatSystem._activeEnemies = prev.enemies;
     CombatSystem._battleLog = prev.log;
     return [key, result];
@@ -300,6 +304,7 @@ export const DebugSystem = {
             return;
         }
 
+        gameState.team = null;
         gameState.hero = hero;
         gameState.deckSys = deckSys;
 
@@ -455,7 +460,7 @@ export const DebugSystem = {
         MOVE_HANDLERS.__probe = (ctx) => seen.push({ to: ctx.to, ids: ctx.targets.map(t => t.id), ct: ctx.attacker.ct });
         MOVE_HANDLERS.__halt = (ctx) => { ctx.halt = true; seen.push({ halt: true }); };
 
-        const prevHero = CombatSystem._activeHero;
+        const prevParty = CombatSystem._activeParty;
         CombatSystem.setActiveHero(hero);
         const results = [];
         const check = (name, ok) => results.push({ 測試: name, 結果: ok ? '✅' : '❌' });
@@ -477,6 +482,11 @@ export const DebugSystem = {
             check('to=lowestAlly = 半血 goblin', JSON.stringify(probeTo('lowestAlly')) === JSON.stringify(['goblin']));
             const ra = probeTo('randomAlly') || [];
             check('to=randomAlly (1 隻，不含自己)', ra.length === 1 && ra[0] !== 'undead');
+            CombatSystem.setActiveParty(makeTestParty(2));
+            check('to=party (2 名存活成員)', (probeTo('party') || []).length === 2);
+            CombatSystem.setActiveParty([]);
+            check('to=party 全隊皆無：略過', probeTo('party') === null);
+            CombatSystem.setActiveHero(hero);   // 還原給後面的測試用
 
             // 函式型欄位
             check('resolve 函式/常數', MoveRunner.resolve(() => 7, {}) === 7 && MoveRunner.resolve(5, {}) === 5);
@@ -527,7 +537,7 @@ export const DebugSystem = {
         } finally {
             delete MOVE_HANDLERS.__probe;
             delete MOVE_HANDLERS.__halt;
-            CombatSystem._activeHero = prevHero;
+            CombatSystem._activeParty = prevParty;
         }
 
         console.table(results);

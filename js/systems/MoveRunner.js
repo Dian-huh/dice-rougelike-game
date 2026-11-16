@@ -18,7 +18,7 @@ export class MoveRunner {
         return typeof v === 'function' ? v(ctx) : v;
     }
 
-    // to：'hero'(預設) / 'self' / 'allies'(含自己) / 'otherAllies' / 'randomAlly'(其他友軍) / 'lowestAlly'
+    // to：'hero'(預設) / 'self' / 'allies'(含自己) / 'otherAllies' / 'randomAlly'(其他友軍) / 'lowestAlly'/ 'party'
     static resolveTargets(to, ctx) {
         const { cs, attacker, target, enemies } = ctx;
         const alive = (enemies || []).filter(e => e && e.hp > 0);
@@ -37,6 +37,7 @@ export class MoveRunner {
                 const t = cs.getLowestHpPercentAlly(alive);
                 return t ? [t] : [];
             }
+            case 'party': return cs.getAliveParty();   // 全隊存活成員（S7 起全體招式改標這個）
             case 'hero':
             default:
                 return target ? [target] : [];
@@ -49,6 +50,7 @@ export class MoveRunner {
             cs, attacker, target, intent, enemies,
             log: safeLog,
             hero: cs._activeHero || target,
+            party: cs.getAliveParty(),
             targets: [], to: 'hero', halt: false
         };
 
@@ -85,6 +87,7 @@ export class MoveRunner {
 
             // 防呆：對玩家的 effect 在玩家已死時略過；自身/友軍類 effect 不受影響
             if (to === 'hero' && (!target || target.hp <= 0)) continue;
+            if (to === 'party' && cs.getAliveParty().length === 0) continue;
 
             // 條件：`${effect}When`
             const when = intent[`${name}When`];

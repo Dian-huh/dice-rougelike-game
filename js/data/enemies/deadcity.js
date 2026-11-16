@@ -171,13 +171,12 @@ export const DEADCITY_ENEMIES = {
             onPhaseTransition(newPhase, log) {
                 if (newPhase !== 2) return;
                 const safeLog = typeof log === 'function' ? log : console.log;
-                const hero = CombatSystem._activeHero;
                 const enemies = CombatSystem._activeEnemies || [];
                 safeLog(`💀 ${this.name} 進入【二階段】，發動【死寂之城】！`);
-                if (hero && hero.hp > 0) {
-                    CombatSystem.addTimedStatus(hero, 'debuff_freeze', 4, 'REFRESH');
-                    safeLog(`❄️ ${hero.name} 被施加【冰結】(4回合)！`);
-                }
+                CombatSystem.getAliveParty().forEach(m => {
+                    CombatSystem.addTimedStatus(m, 'debuff_freeze', 4, 'REFRESH');
+                    safeLog(`❄️ ${m.name} 被施加【冰結】(4回合)！`);
+                });
                 const buffed = enemies.filter(e => e.hp > 0 && (e === this || e.faction === 'deadcity'));
                 buffed.forEach(e => CombatSystem.addTimedStatus(e, 'deadcity_aura', 4, 'REFRESH'));
                 safeLog(`💀 ${buffed.map(e => e.name).join('、')} 獲得【死寂之城】(4回合：攻擊力+2、爆擊率+20%、速度+4)！`);

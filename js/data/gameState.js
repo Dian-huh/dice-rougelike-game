@@ -4,8 +4,43 @@ import { getRegionData, getAllRegionIds, generateRegionGraph } from './regionReg
 import { DeckSystem } from '../systems/DeckSystem.js';
 import { SaveSystem } from '../systems/SaveSystem.js';
 
+export function createTeam(seed = {}) {
+    return {
+        gold: seed.gold ?? 0,
+        goldGainBonus: seed.goldGainBonus ?? 0,
+        rewardCounts: seed.rewardCounts ? { ...seed.rewardCounts } : { STAT: 0, BLESSING: 0, CARD: 0 },
+        manaBonus: 0,
+        activeEffects: []
+    };
+}
+
+// 過渡期別名：成員的 gold/goldGainBonus/rewardCounts 讀寫都導向 team（S9 前逐步改成直接用 team.*，屆時刪除）
+const TEAM_ALIAS_FIELDS = ['gold', 'goldGainBonus', 'rewardCounts'];
+function bindTeamFields(member, team) {
+    TEAM_ALIAS_FIELDS.forEach(k => Object.defineProperty(member, k, {
+        get: () => team[k],
+        set: (v) => { team[k] = v; },
+        enumerable: true, configurable: true
+    }));
+}
+
 export const gameState = {
-    hero: null,
+    party: [],
+    team: null,
+
+    // 過渡別名：hero ＝ party[0]（S4 前移除）。DebugSystem 等舊程式直接賦值仍可用
+    get hero() { return this.party[0] || null; },
+    set hero(v) {
+        if (!v) { this.party = []; return; }
+        if (!this.team) this.team = createTeam(v);
+        this.setParty([v]);
+    },
+
+    setParty(members) {
+        this.party = members;
+        members.forEach(m => bindTeamFields(m, this.team));
+    },
+
     deckSys: null,
 
     // 區域制狀態
@@ -33,8 +68,11 @@ export const gameState = {
             return;
         }
 
-        this.hero = JSON.parse(JSON.stringify(charData));
-        this._restoreFunctionFields(this.hero, charData);   // 🟢 取代原本只救 diceSkills 那行
+        const hero = JSON.parse(JSON.stringify(charData));
+        this._restoreFunctionFields(hero, charData);
+        this.team = createTeam(charData);
+        this.hero = hero;
+
         this.deckSys = new DeckSystem(charDeck);
         this.regionsCompleted = 0;
         this.currentRegionId = null;
@@ -52,7 +90,8 @@ export const gameState = {
     // 之後按「繼續」時 MapScene 會因 hero 為 null 而重新 tryLoadSave()，
     // 避免把戰鬥中已被修改的 hero 當成存檔內容
     unloadRun() {
-        this.hero = null;
+        this.party = [];
+        this.team = null;
         this.deckSys = null;
         this.regionsCompleted = 0;
         this.currentRegionId = null;
@@ -73,16 +112,21 @@ export const gameState = {
         const saved = SaveSystem.load();
         if (!saved) return false;
 
-        const characterId = saved.hero.id;
-        const charData = getCharacterData(characterId);
-        if (!charData) {
-            console.warn(`⚠️ 存檔角色 id=${characterId} 已不存在於角色登記表，無法還原`);
+        const members = saved.party.map(snap => {
+            const charData = getCharacterData(snap.id);
+            if (!charData) return null;
+            const m = JSON.parse(JSON.stringify(charData));
+            this._restoreFunctionFields(m, charData);
+            Object.assign(m, snap);
+            return m;
+        });
+        if (members.length === 0 || members.some(m => !m)) {
+            console.warn('⚠️ 存檔中有角色已不存在於角色登記表，無法還原');
             return false;
         }
-
-        this.hero = JSON.parse(JSON.stringify(charData));
-        this._restoreFunctionFields(this.hero, charData);   // 🟢 同上
-        Object.assign(this.hero, saved.hero);
+        const characterId = members[0].id;
+        this.team = saved.team;
+        this.setParty(members);
 
         this.deckSys = new DeckSystem(saved.deck.length > 0 ? saved.deck : getCharacterDeck(characterId));
         this.regionsCompleted = saved.regionsCompleted;

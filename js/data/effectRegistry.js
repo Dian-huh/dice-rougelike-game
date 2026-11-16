@@ -250,9 +250,9 @@ export const EFFECT_REGISTRY = {
             self.block = (self.block || 0) + 6;
             ctx.log(`⚔️ [覺醒] ${ctx.dead.name} 倒下，${self.name} 攻擊力+1、格擋+6，並對全場雙方造成 2 點傷害！`);
             const cs = ctx.combatSys;
-            if (ctx.hero && ctx.hero.hp > 0) {
-                cs.applyDamageToTarget(ctx.hero, 2, ctx.log, ctx.enemies, self, { noProc: true });
-            }
+            (ctx.party || [ctx.hero]).filter(m => m && m.hp > 0).forEach(m => {
+                cs.applyDamageToTarget(m, 2, ctx.log, ctx.enemies, self, { noProc: true });
+            });
             ctx.enemies.filter(e => e.hp > 0).forEach(e =>
                 cs.applyDamageToTarget(e, 2, ctx.log, ctx.enemies, self, { noProc: true, noScale: true })
             );

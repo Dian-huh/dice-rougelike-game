@@ -11,10 +11,12 @@ export class BattleSetup {
         if (data && data.__debugOverride) {
             const hero = data.hero;
             const deckSys = data.deckSys;
-            CombatSystem.setActiveHero(hero);
+            const party = data.party || [hero];
+            CombatSystem.setActiveParty(party);
             CombatSystem.setActiveEnemies(data.__debugOverride.enemies);
             return {
                 hero,
+                party,
                 deckSys,
                 currentStage: { name: '🧪 測試關卡', enemies: data.__debugOverride.enemies, rewardConfig: { baseGold: 0 } },
                 enemies: data.__debugOverride.enemies,
@@ -31,18 +33,21 @@ export class BattleSetup {
         const isRegionFinalBoss = (nodeType === 'BATTLE_FINAL' && isFinalOfRun);
         const isFinalBoss = isRegionFinalBoss;
 
-        let hero, deckSys;
+        let hero, deckSys, party;
         if (data && data.hero) {
             hero = data.hero;
             deckSys = data.deckSys;
+            party = data.party || [hero];
         } else if (gameState && gameState.hero) {
             hero = gameState.hero;
             deckSys = gameState.deckSys;
+            party = gameState.party;
         } else {
             const charData = getCharacterData('hero');   // 防呆 fallback，理論上不會走到這裡
             hero = JSON.parse(JSON.stringify(charData));
-            gameState._restoreFunctionFields(hero, charData);   // 🟢 統一走跟 initNewGame/tryLoadSave 一致的函式還原邏輯
+            gameState._restoreFunctionFields(hero, charData);
             deckSys = new DeckSystem(getCharacterDeck('hero'));
+            party = [hero];
         }
 
 
@@ -62,9 +67,9 @@ export class BattleSetup {
         //    改成呼叫 onEnemiesGenerated，效果內部會自行檢查 nodeType 與消耗充能
         EffectEngine.runHook('onEnemiesGenerated', hero, { nodeType: hookNodeType, enemies });
         
-        CombatSystem.setActiveHero(hero);
-        CombatSystem.setActiveEnemies(enemies);   // 🟢 懸賞機制：登記本場戰鬥的 hero 參照
-        
-        return { hero, deckSys, currentStage, enemies, isFinalBoss };
+        CombatSystem.setActiveParty(party);
+        CombatSystem.setActiveEnemies(enemies);
+
+        return { hero, party, deckSys, currentStage, enemies, isFinalBoss };
     }
 }

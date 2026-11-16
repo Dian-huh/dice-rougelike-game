@@ -7,8 +7,26 @@ import './moveHandlers.js';   // 註冊 MoveRunner 基本 handlers（僅副作�
 // js/systems/CombatSystem.js
 export class CombatSystem {
 
-    static setActiveHero(hero) {
-        this._activeHero = hero;
+    static setActiveParty(party) {
+        this._activeParty = Array.isArray(party) ? party : [];
+        this._actingMember = null;
+    }
+
+    // 過渡別名：_activeHero ＝ 隊伍第一人（S4 前移除）。舊的 setActiveHero(h) / _activeHero = h 仍可用
+    static get _activeHero() { return (this._activeParty && this._activeParty[0]) || null; }
+    static set _activeHero(h) { this.setActiveParty(h ? [h] : []); }
+    static setActiveHero(hero) { this._activeHero = hero; }
+
+    static getParty() { return this._activeParty || []; }
+    static getAliveParty() { return this.getParty().filter(m => m.hp > 0); }
+    static isPartyMember(e) { return !!e && this.getParty().includes(e); }
+
+    // 目前「行動中」的成員：傷害歸屬（擊殺者、凍傷來源）用。
+    // S3 出牌時、S5 時間軸行動時會呼叫 setActingMember；未設定時等於 party[0]
+    static setActingMember(m) { this._actingMember = m || null; }
+    static getActingMember() {
+        const a = this._actingMember;
+        return (a && this.isPartyMember(a)) ? a : this._activeHero;
     }
 
     static setActiveEnemies(enemies) {
@@ -62,10 +80,10 @@ export class CombatSystem {
 
     // 烈焰琉璃：每次CT值變動時50%機率給予對方2層冰結
     static onEnemyCtChanged(enemy) {
-        const hero = this._activeHero;
-        if (!hero || !enemy.ctChangeFreezeChance || enemy.hp <= 0) return;
-        if (Math.random() < enemy.ctChangeFreezeChance) {
-            CombatSystem.applyFreeze(hero, 2, 2, this._battleLog);
+        const party = this.getAliveParty();
+        if (party.length === 0 || !enemy.ctChangeFreezeChance || enemy.hp <= 0) return;
+        if (Math.random() < enemy.ctChangeFreezeChance) {   // 只擲一次，命中就凍全隊
+            party.forEach(m => CombatSystem.applyFreeze(m, 2, 2, this._battleLog));
         }
     }
 
@@ -85,7 +103,7 @@ export class CombatSystem {
         }
         // 烈焰琉璃：每次受到傷害時50%機率給予對方2T凍傷，若已有凍傷則延長3T
         if (target.takeHitFrostbiteChance && Math.random() < target.takeHitFrostbiteChance) {
-            const src = attacker || this._activeHero;
+            const src = attacker || this.getActingMember();
             if (src && src !== target && src.hp > 0) {
                 const frostEntry = EffectEngine.getEntry(src, 'debuff_frostbite');
                 if (frostEntry && frostEntry.stacks > 0) {
@@ -130,16 +148,15 @@ export class CombatSystem {
             enemies.push(fused);
             safeLog(`🔥🧊 ${a.name} 與 ${b.name} 的 CT 皆已滿，發動【融合】！${fused.name} 降臨戰場！`);
 
-            const hero = this._activeHero;
             const dmg = this.getEffectiveEnemyAtk(fused) + (fused.critBonus || 0) + EffectEngine.getLiveStatBonus(fused, 'crit');
             safeLog(`💥 ${fused.name} 出場，對全體造成破防並給予爆擊傷害！`);
-            if (hero && hero.hp > 0) {
+            this.getAliveParty().forEach(hero => {
                 hero.armorHits = hero.armorMax || 0;
                 hero.isVulnerable = true;
                 safeLog(`⚠️ ${hero.name} 受到猛烈衝擊，護甲歸零並進入【破防】狀態！`);
-            }
-            this.applyDamageToTarget(hero, dmg, safeLog, enemies, fused);
-            return fused;
+                this.applyDamageToTarget(hero, dmg, safeLog, enemies, fused);
+            });
+            return fused
         }
         return null;
     }
@@ -220,7 +237,7 @@ export class CombatSystem {
     // 同一次行動內，每隻敵人各自的第一擊都吃加成，行動結束後由呼叫端關閉視窗
     static _applyFirstStrikeBonus(target, rawDmg, logCallback) {
         const hero = this._activeHero;
-        if (!hero || target === hero || !(rawDmg > 0)) return rawDmg;
+        if (!hero || this.isPartyMember(target) || !(rawDmg > 0)) return rawDmg;
 
         const windowSet = hero._firstStrikeWindow;
         if (windowSet ? windowSet.has(target) : hero.firstStrikeUsed) return rawDmg;
@@ -383,7 +400,7 @@ export class CombatSystem {
             if (logCallback) logCallback(`💥 造成 ${finalDmg} 點傷害${detailStr} (剩餘 ${target.hp}/${target.maxHp} HP)`);
             this.checkPhaseTransition(target, logCallback);
             if (wasAliveBefore && target.hp <= 0) {
-                this._handleEnemyDeath(target, attacker || this._activeHero, logCallback, enemies, { cause: 'DAMAGE' });
+                this._handleEnemyDeath(target, attacker || this.getActingMember(), logCallback, enemies, { cause: 'DAMAGE' });
             }
             this._applyHitProcs(target, attacker, logCallback);
             if (!opts.noProc) this._applyDamageProcs(target, attacker, enemies, logCallback);
@@ -444,22 +461,21 @@ export class CombatSystem {
                 safeLog(`☠️ ${target.name} 的【亡靈軍勢】使 ${attacker.name} 獲得 1 層【詛咒】！`);
             }
         }
-        const hero = this._activeHero;
+        
         // 死神氣息強化：每次造成傷害(包含死神氣息所造成的傷害)有44%機率給予自身以外所有人1層易傷並造成一次全體1點傷害
         if (attacker && attacker.onDealDamageAoeChance && attacker.hp > 0
             && Math.random() < attacker.onDealDamageAoeChance) {
             safeLog(`☠️ ${attacker.name} 的【死神氣息】發動！給予全場（自身以外）1層【易傷】並造成全體 1 點傷害！`);
-            if (hero && hero.hp > 0 && hero !== attacker) {
-                CombatSystem.applyVulnerability(hero, 1, 2, safeLog);
-            }
+            const partyTargets = this.getAliveParty().filter(m => m !== attacker);
+            partyTargets.forEach(m => CombatSystem.applyVulnerability(m, 1, 2, safeLog));
             (pool || []).filter(e => e.hp > 0 && e !== attacker).forEach(e => {
                 CombatSystem.applyVulnerability(e, 1, 2, safeLog);
             });
             attacker._breathDepth = (attacker._breathDepth || 0) + 1;
             if (attacker._breathDepth <= 5) {
-                if (hero && hero.hp > 0 && hero !== attacker) {
-                    this.applyDamageToTarget(hero, 1, safeLog, pool, attacker);
-                }
+                partyTargets.forEach(m => {
+                    if (m.hp > 0) this.applyDamageToTarget(m, 1, safeLog, pool, attacker);
+                });
                 (pool || []).filter(e => e.hp > 0 && e !== attacker).forEach(e => {
                     this.applyDamageToTarget(e, 1, safeLog, pool, attacker, { noScale: true });
                 });
@@ -490,7 +506,7 @@ export class CombatSystem {
     // 並預留復活/山賊金幣返還/詛咒（Step3、Step4 才會真的掛欄位，目前多數敵人不受影響）
     static _handleEnemyDeath(target, killer, log, enemies, opts = {}) {
         const safeLog = typeof log === 'function' ? log : console.log;
-        if (target === this._activeHero) return;
+        if (this.isPartyMember(target)) return;
         if (opts.cause === 'ESCAPE' || opts.cause === 'FUSE') return;
 
         // 死骸騎士常駐被動: 死帝的王道（二階段後當血量第一次歸零時，立即恢復10%最大生命並獲得100%靈體化與補充CT到上限，且下次行動必定發動弒滅劍）
@@ -539,7 +555,7 @@ export class CombatSystem {
         }
 
         // 詛咒：只有擊殺者是玩家時才施加
-        if (killer === this._activeHero && target.onDeathCurse) {
+        if (this.isPartyMember(killer) && target.onDeathCurse) {
             EffectEngine.addStacks(killer, 'debuff_curse', target.onDeathCurse);
             safeLog(`☠️ ${target.name} 死亡低語，你獲得 ${target.onDeathCurse} 層【詛咒】！`);
         }
@@ -580,10 +596,9 @@ export class CombatSystem {
         if (target.deathCtDamage && (target.ct || 0) > 0) {
             const deathDmg = (target.ct || 0) * 10;
             safeLog(`💀 ${target.name} 發動【同歸於盡】！對全場造成 ${deathDmg} 點制裁傷害 (自身CT: ${target.ct})！`);
-            const hero = this._activeHero;
-            if (hero && hero.hp > 0) {
-                this.applyDamageToTarget(hero, deathDmg, safeLog, pool, target, { noProc: true, noScale: true });
-            }
+            this.getAliveParty().forEach(m => {
+                this.applyDamageToTarget(m, deathDmg, safeLog, pool, target, { noProc: true, noScale: true });
+            });
             pool.filter(e => e !== target && e.hp > 0).forEach(e => {
                 this.applyDamageToTarget(e, deathDmg, safeLog, pool, target, { noProc: true, noScale: true });
             });
@@ -593,7 +608,7 @@ export class CombatSystem {
         pool.forEach(e => {
             if (e !== target && e.hp > 0) {
                 EffectEngine.runHook('onAllyDeath', e, {
-                    dead: target, killer, hero: this._activeHero,
+                    dead: target, killer, hero: this._activeHero, party: this.getAliveParty(),
                     enemies: pool, log: safeLog, combatSys: this
                 });
             }
@@ -605,7 +620,7 @@ export class CombatSystem {
     static forceKill(target, logCallback) {
         if (!target || target.hp <= 0) return;
         target.hp = 0;
-        this._handleEnemyDeath(target, this._activeHero, logCallback, null, { cause: 'DAMAGE' });
+        this._handleEnemyDeath(target, this.getActingMember(), logCallback, null, { cause: 'DAMAGE' });
     }
 
     // 🟢 通用：血量門檻多階段轉換判定

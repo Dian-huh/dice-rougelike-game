@@ -5,14 +5,14 @@ import { REWARD_CARD_ID_MIGRATIONS, STARTER_CARD_ID_MIGRATIONS } from '../data/c
 import { DeckSystem } from './DeckSystem.js';
 
 const SAVE_KEY = 'dice_roguelike_save_v1';
-const SCHEMA_VERSION = 2;   // v2：移除舊地圖欄位 mapData/currentFloor，舊存檔會被乾淨捨棄
+const SCHEMA_VERSION = 3;   // v3：party/team 結構
 
 // 🟢 白名單：只有這些欄位屬於「永久」性質，才會被存進存檔
 // （對應 heroData.js 欄位生命週期稽核結果，'id' 同時也用來識別存檔屬於哪個角色）
 const HERO_PERMANENT_FIELDS = [
     'id', 'name', 'atk', 'critBonus', 'maxHp', 'hp', 'maxMana', 'healRatio',
-    'speedBonus', 'atkCount', 'armorMax', 'gold', 'deckCapacity', 'startBlock',
-    'goldGainBonus', 'rewardCounts', 'firstCardFreeEachBattle', 'activeEffects'
+    'speedBonus', 'atkCount', 'armorMax', 'deckCapacity', 'startBlock',
+    'firstCardFreeEachBattle', 'activeEffects'
 ];
 
 export const SaveSystem = {
@@ -22,16 +22,17 @@ export const SaveSystem = {
 
     save(gameState) {
         try {
-            const hero = gameState.hero;
-            const heroSnapshot = {};
-            HERO_PERMANENT_FIELDS.forEach(field => {
-                heroSnapshot[field] = hero[field];
-            });
+            const snapshotOf = (member) => {
+                const s = {};
+                HERO_PERMANENT_FIELDS.forEach(f => { s[f] = member[f]; });
+                return s;
+            };
 
             const payload = {
                 schemaVersion: SCHEMA_VERSION,
-                hero: heroSnapshot,
-                deck: this._serializeDeck(gameState.deckSys),
+                party: gameState.party.map(snapshotOf),
+                team: { ...gameState.team },
+                deck: this._serializeDeck(gameState.deckSys, gameState.party),
                 regionsCompleted: gameState.regionsCompleted,
                 currentRegionId: gameState.currentRegionId,
                 lastCompletedRegionId: gameState.lastCompletedRegionId,
@@ -64,20 +65,21 @@ export const SaveSystem = {
             return null;
         }
 
-        if (!payload.hero || !payload.hero.id || !Array.isArray(payload.deck)) {
-            console.warn('⚠️ 存檔缺少必要欄位 (hero/hero.id/deck)，捨棄損毀存檔');
+        if (!Array.isArray(payload.party) || payload.party.length === 0 || !payload.party[0].id
+            || !payload.team || !Array.isArray(payload.deck)) {
+            console.warn('⚠️ 存檔缺少必要欄位 (party/team/deck)，捨棄損毀存檔');
             return null;
         }
 
         // 🟢 hero.id 同時是「這份存檔屬於哪個角色」的依據，用來查對應的起始牌組
-        const characterId = payload.hero.id;
-        const deck = this._deserializeDeck(payload.deck, characterId);
+        const deck = this._deserializeDeck(payload.deck, payload.party[0].id);
         if (deck.length === 0) {
             console.warn('⚠️ 存檔牌組還原後為空，可能所有卡片來源皆已失效');
         }
 
         return {
-            hero: payload.hero,
+            party: payload.party,
+            team: payload.team,
             deck,
             regionsCompleted: payload.regionsCompleted || 0,
             currentRegionId: payload.currentRegionId || null,
@@ -97,12 +99,14 @@ export const SaveSystem = {
     // 牌組序列化：只存「來源引用」，不存卡片本體
     // （onPlay/getCost 等函式無法被 JSON.stringify 序列化）
     // ------------------------------------------------------------
-    _serializeDeck(deckSys) {
+    _serializeDeck(deckSys, party) {
+        const fallbackOwner = party[0].id;
         return deckSys.originalDeck.map(card => {
+            const ownerId = card.ownerId || fallbackOwner;   // S3 起卡片實例自帶 ownerId
             if (card.__source === 'reward') {
-                return { source: 'reward', defId: card.__defId };
+                return { source: 'reward', defId: card.__defId, ownerId };
             }
-            return { source: 'starter', id: card.id };
+            return { source: 'starter', id: card.id, ownerId };
         });
     },
 
@@ -111,18 +115,18 @@ export const SaveSystem = {
     _deserializeDeck(deckRefs, characterId) {
         if (!Array.isArray(deckRefs)) return [];
 
-        const starterDeck = getCharacterDeck(characterId) || [];
-        const starterMigrations = STARTER_CARD_ID_MIGRATIONS[characterId] || {};
-
         const result = [];
         deckRefs.forEach(ref => {
             if (ref.source === 'starter') {
+                const ownerId = ref.ownerId || characterId;
+                const starterDeck = getCharacterDeck(ownerId) || [];
+                const starterMigrations = STARTER_CARD_ID_MIGRATIONS[ownerId] || {};
                 const resolvedId = this._resolveId(ref.id, starterMigrations);
                 const found = starterDeck.find(c => c.id === resolvedId);
                 if (found) {
                     result.push(found);
                 } else {
-                    console.warn(`⚠️ [存檔還原] 角色[${characterId}] 找不到起始卡片 id=${ref.id}，已略過`);
+                    console.warn(`⚠️ [存檔還原] 角色[${ownerId}] 找不到起始卡片 id=${ref.id}，已略過`);
                 }
                 return;
             }
