@@ -63,6 +63,7 @@ export class BattleScene extends Phaser.Scene {
         this.currentStage = setup.currentStage;
         this.enemies = setup.enemies;
         this.hero = setup.hero;
+        this.party = setup.party;
         this.deckSys = setup.deckSys;
         this.currentNode = (data && data.node) ? data.node : null;   // 🟢 階段5：記錄本場戰鬥對應的地圖節點
         
@@ -397,7 +398,8 @@ export class BattleScene extends Phaser.Scene {
             const y = viewportY + cardH / 2 + 10 + row * stepY;
             const left = x - cardW / 2 + 10, top = y - cardH / 2;
 
-            const { cost } = CombatSystem.getDisplayCost(g.card, this.hero, this.battleCtx);
+            const owner = CardPlaySystem.getOwner(g.card, this.party, this.hero);
+            const { cost } = CombatSystem.getDisplayCost(g.card, owner, this.battleCtx);
             const costLabel = (typeof g.card.getCost === 'function') ? `${cost}費(浮動)` : `${cost}費`;
             const countLabel = g.count > 1 ? ` x${g.count}` : '';
 
@@ -908,7 +910,8 @@ export class BattleScene extends Phaser.Scene {
         const startX = 150;
 
         hand.forEach((card, index) => {
-            const { cost: effCost, isFreeFirstCard } = CombatSystem.getDisplayCost(card, this.hero, this.battleCtx);
+            const owner = CardPlaySystem.getOwner(card, this.party, this.hero);
+            const { cost: effCost, isFreeFirstCard } = CombatSystem.getDisplayCost(card, owner, this.battleCtx);
             const cardContainer = this.add.container(startX + index * actualStep, centerY);
 
             const bg = this.add.rectangle(0, 0, cardW, cardH, 0x333333)
@@ -1004,7 +1007,8 @@ export class BattleScene extends Phaser.Scene {
         if (!card) return;
 
         // 第一步：验证卡牌是否可以使用（魔力、剑意等）
-        const validation = CardPlaySystem.canPlayCard(card, this.hero, this.battleCtx);
+        const owner = CardPlaySystem.getOwner(card, this.party, this.hero);
+        const validation = CardPlaySystem.canPlayCard(card, owner, this.battleCtx);
         if (!validation.valid) {
             this.appendLog(validation.reason, 'system');
             return;
@@ -1041,7 +1045,7 @@ export class BattleScene extends Phaser.Scene {
         // 调用 CardPlaySystem 的最终结算方法，传递 this 作为 scene 参数
         CardPlaySystem.finalizeCardPlay(
             this.deckSys,
-            this.hero,
+            CardPlaySystem.getOwner(card, this.party, this.hero),
             card,
             index,
             target,

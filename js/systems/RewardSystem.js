@@ -169,7 +169,7 @@ export class RewardSystem {
                 ? `(${displayCost}費，依聖痕層數浮動)`
                 : `(${displayCost}費)`;
 
-            const newCard = DeckSystem.instantiateCardDef(cardDef);   // 🟢 提前建立，供牌組已滿時的替換流程共用
+            const newCard = DeckSystem.instantiateCardDef(cardDef, scene.hero.id);   // S9 起改為由玩家選擇放進誰名下
 
             return {
                 category,

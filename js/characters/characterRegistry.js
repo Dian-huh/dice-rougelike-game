@@ -9,9 +9,12 @@ import { HERO_DECK } from './hero/heroCards.js';
 import { SWORDSMAN_DATA } from './swordsman/swordsmanData.js';
 import { SWORDSMAN_DECK } from './swordsman/swordsmanCards.js';
 
+// 起始牌組的每張卡都記在該角色名下（ownerId ＝ 角色 id）
+const withOwner = (deck, ownerId) => deck.map(card => ({ ...card, ownerId }));
+
 export const CHARACTER_REGISTRY = {
-    hero: { data: HERO_DATA, deck: HERO_DECK },
-    swordsman: { data: SWORDSMAN_DATA, deck: SWORDSMAN_DECK },
+    hero: { data: HERO_DATA, deck: withOwner(HERO_DECK, HERO_DATA.id) },
+    swordsman: { data: SWORDSMAN_DATA, deck: withOwner(SWORDSMAN_DECK, SWORDSMAN_DATA.id) },
 };
 
 export function getCharacterData(characterId) {

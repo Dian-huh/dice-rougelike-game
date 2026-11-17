@@ -198,7 +198,7 @@ export const EVENT_DATABASE = [
                     const pool = REWARD_CARD_POOL.filter(c => c.implemented !== false && !c.hidden);
                     if (pool.length === 0) return `旅人翻遍了行囊，卻什麼也拿不出來...`;
 
-                    const newCard = DeckSystem.instantiateCardDef(Phaser.Utils.Array.GetRandom(pool));
+                    const newCard = DeckSystem.instantiateCardDef(Phaser.Utils.Array.GetRandom(pool), hero.id);
                     const deck = ctx.deckSys.originalDeck;
 
                     if (deck.length >= (hero.deckCapacity || Infinity)) {

@@ -127,7 +127,7 @@ export class ShopSystem {
                 this.showMessage(scene, gameState, '🎴 牌組至少需要兩個空位，才能一起購買這兩張卡片。');
                 return;
             }
-            cards.forEach(card => deck.push(DeckSystem.instantiateCardDef(card)));
+            cards.forEach(card => deck.push(DeckSystem.instantiateCardDef(card, gameState.hero.id)));
             gameState.hero.gold -= price;
             scene._shopState.card += 1;
             SaveSystem.save(gameState);

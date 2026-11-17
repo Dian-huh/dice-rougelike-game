@@ -72,7 +72,7 @@ export class DeckSystem {
     // 🟢 階段4新增：統一的「從卡片定義建立卡片實例」工廠方法。
     // 取代 RewardSystem.createRewardSlot / DebugSystem.giveCard 原本各自重複的實例建構邏輯，
     // 未來卡片實例欄位若要調整，只需要改這裡一處。
-    static instantiateCardDef(cardDef) {
+    static instantiateCardDef(cardDef, ownerId = null) {
         return {
             id: `reward_${cardDef.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             name: cardDef.name,
@@ -82,7 +82,8 @@ export class DeckSystem {
             desc: cardDef.desc,
             scope: cardDef.scope,
             onPlay: cardDef.onPlay,
-            burnout: cardDef.burnout || false,   // 🟢 燃盡標記需要跟著複製
+            burnout: cardDef.burnout || false,
+            ownerId,                              // 🟢 S3：卡片持有者（＝角色 id）
             __source: 'reward',
             __defId: cardDef.id
         };

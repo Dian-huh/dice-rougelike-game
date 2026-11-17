@@ -18,6 +18,9 @@ export class CardPlaySystem {
      */
     static canPlayCard(card, hero, battleCtx) {
         if (!card) return { valid: false, reason: '卡牌不存在' };
+        if (hero.hp <= 0) {
+            return { valid: false, reason: `⚠️ 持有者 ${hero.name} 已倒下，無法使用 [${card.name}]` };
+        }
 
         if (EffectEngine.getEntry(hero, 'debuff_stun')) {   // 🟢 新增
             return { valid: false, reason: `⚠️ 處於【暈眩】狀態，無法使用卡牌` };
@@ -70,6 +73,7 @@ export class CardPlaySystem {
      * @param scene - 可选的 Phaser Scene，某些卡牌需要通过它调用 UI 方法
      */
     static finalizeCardPlay(deckSys, hero, card, index, target, battleCtx, appendLogFn, scene = null) {
+        CombatSystem.setActingMember(hero);   // hero ＝ 持有者：擊殺歸屬、凍傷來源都算在他身上
         const { cost: effCost, isFreeFirstCard } = CombatSystem.getDisplayCost(card, hero, battleCtx);
 
         // 标记已使用第一张卡（用于收集被动检查）
@@ -115,5 +119,12 @@ export class CardPlaySystem {
 
         // 记录最后使用的卡牌（某些效果可能需要）
         hero.lastPlayedCard = card;
+        CombatSystem.setActingMember(null);
     }
+
+    // 取得卡片持有者；找不到時退回 fallback（過渡期為 party[0]）
+    static getOwner(card, party, fallback = null) {
+        return (party || []).find(m => m.id === card.ownerId) || fallback;
+    }
+
 }

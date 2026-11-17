@@ -31,7 +31,7 @@ export const SaveSystem = {
             const payload = {
                 schemaVersion: SCHEMA_VERSION,
                 party: gameState.party.map(snapshotOf),
-                team: { ...gameState.team },
+                team: this._serializeTeam(gameState.team),
                 deck: this._serializeDeck(gameState.deckSys, gameState.party),
                 regionsCompleted: gameState.regionsCompleted,
                 currentRegionId: gameState.currentRegionId,
@@ -99,6 +99,18 @@ export const SaveSystem = {
     // 牌組序列化：只存「來源引用」，不存卡片本體
     // （onPlay/getCost 等函式無法被 JSON.stringify 序列化）
     // ------------------------------------------------------------
+
+    // 只存永久欄位；mana、lastPlayedCard 屬於單場戰鬥狀態，不存
+    _serializeTeam(team) {
+        return {
+            gold: team.gold,
+            goldGainBonus: team.goldGainBonus,
+            rewardCounts: team.rewardCounts,
+            manaBonus: team.manaBonus,
+            activeEffects: team.activeEffects
+        };
+    },
+
     _serializeDeck(deckSys, party) {
         const fallbackOwner = party[0].id;
         return deckSys.originalDeck.map(card => {
@@ -140,7 +152,7 @@ export const SaveSystem = {
                     return;
                 }
 
-                result.push(DeckSystem.instantiateCardDef(cardDef));
+                result.push(DeckSystem.instantiateCardDef(cardDef, ref.ownerId || characterId));
             }
         });
 

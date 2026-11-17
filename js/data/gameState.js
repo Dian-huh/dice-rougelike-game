@@ -10,12 +10,14 @@ export function createTeam(seed = {}) {
         goldGainBonus: seed.goldGainBonus ?? 0,
         rewardCounts: seed.rewardCounts ? { ...seed.rewardCounts } : { STAT: 0, BLESSING: 0, CARD: 0 },
         manaBonus: 0,
+        mana: seed.mana ?? 0,           // 戰鬥中的共用魔力池（S4 起由 computeTeamMaxMana 決定上限）
+        lastPlayedCard: null,
         activeEffects: []
     };
 }
 
 // 過渡期別名：成員的 gold/goldGainBonus/rewardCounts 讀寫都導向 team（S9 前逐步改成直接用 team.*，屆時刪除）
-const TEAM_ALIAS_FIELDS = ['gold', 'goldGainBonus', 'rewardCounts'];
+const TEAM_ALIAS_FIELDS = ['gold', 'goldGainBonus', 'rewardCounts', 'mana', 'lastPlayedCard'];
 function bindTeamFields(member, team) {
     TEAM_ALIAS_FIELDS.forEach(k => Object.defineProperty(member, k, {
         get: () => team[k],
@@ -125,7 +127,7 @@ export const gameState = {
             return false;
         }
         const characterId = members[0].id;
-        this.team = saved.team;
+        this.team = { ...createTeam(), ...saved.team };
         this.setParty(members);
 
         this.deckSys = new DeckSystem(saved.deck.length > 0 ? saved.deck : getCharacterDeck(characterId));

@@ -288,7 +288,7 @@ const CARD_IAIDO_SLASH = {
         hero._iaidoConsumedStacks = stacks;   // 🟢 供【納刀】計算回復量
         log(`🗡️ 消耗所有蓄勢 (${stacks}層)，獲得一張【納刀】！`);
 
-        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_KATANA_SHEATH));
+        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_KATANA_SHEATH, hero.id));
         scene.renderHandUI();
     }
 };
@@ -301,7 +301,7 @@ const CARD_IAIDO_2 = {
     onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
         gainStance(hero, 2, log);
         log(`🗡️ 獲得一張【拔刀斬】！`);
-        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_IAIDO_SLASH));
+        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_IAIDO_SLASH, hero.id));
         scene.renderHandUI();
     }
 };
@@ -314,7 +314,7 @@ const CARD_IAIDO_1 = {
     onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
         gainStance(hero, 3, log);
         log(`🗡️ 獲得一張【拔刀術II】！`);
-        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_IAIDO_2));
+        deckSys.addCardToHand(DeckSystem.instantiateCardDef(CARD_IAIDO_2, hero.id));
         scene.renderHandUI();
     }
 };

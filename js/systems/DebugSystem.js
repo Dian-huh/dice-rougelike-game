@@ -337,6 +337,7 @@ export const DebugSystem = {
         }
 
         const count = opts.count || 1;
+        const ownerId = opts.ownerId || (isBattleRunning ? battleScene.hero.id : (gameState.hero && gameState.hero.id)) || null;
         const battleScene = this._game.scene.getScene('BattleScene');
         const isBattleRunning = battleScene && battleScene.scene.isActive();
         const targetDeckSys = isBattleRunning ? battleScene.deckSys : gameState.deckSys;
@@ -347,7 +348,7 @@ export const DebugSystem = {
         }
 
         for (let i = 0; i < count; i++) {
-            const newCard = DeckSystem.instantiateCardDef(cardDef);
+            const newCard = DeckSystem.instantiateCardDef(cardDef, ownerId);
             targetDeckSys.originalDeck.push(newCard);
             if (isBattleRunning) {
                 targetDeckSys.hand.push(newCard); // 🟢 戰鬥中直接塞進手牌，立刻可打
@@ -562,6 +563,15 @@ export const DebugSystem = {
         console.table(rows);
         console.log(`📋 尚未宣告化的招式：${rows.length} 種`);
         return rows;
+    },
+
+    // 🧪 查看隊伍 / team / 牌組歸屬（隊伍系統開發用；owners 若出現「(無)」代表有卡片漏帶 ownerId）
+    inspectParty() {
+        const deck = gameState.deckSys ? gameState.deckSys.originalDeck : [];
+        const owners = {};
+        deck.forEach(c => { const k = c.ownerId || '(無)'; owners[k] = (owners[k] || 0) + 1; });
+        console.log('party:', gameState.party.map(m => m.id), 'team:', gameState.team, '牌組歸屬:', owners);
+        return { party: gameState.party, team: gameState.team, owners };
     },
 
 };
