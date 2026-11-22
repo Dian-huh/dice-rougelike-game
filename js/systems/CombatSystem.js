@@ -900,6 +900,11 @@ export class CombatSystem {
         return (hero.speedBonus || 0) + (hero.turnSpeedBonus || 0) + EffectEngine.getLiveStatBonus(hero, 'speed');
     }
 
+    // 成員的有效速度：骰面 + 當下加成（賄絡、槿花泡影、冰結等中途變動都會反映）
+    static getMemberSpeed(m) {
+        return (m.speedRoll || 0) + this.getEffectiveSpeedBonus(m);
+    }
+
     static getEffectiveArmorMax(entity) {
         return (entity.armorMax || 0) + EffectEngine.getLiveStatBonus(entity, 'armor');
     }
@@ -930,12 +935,6 @@ export class CombatSystem {
             cost: isFreeFirstCard ? 0 : baseEffCost,
             isFreeFirstCard
         };
-    }
-
-    static resolveTurnOrder(playerSpeed, enemySpeed) {
-        if (playerSpeed > enemySpeed) return 'PLAYER_FIRST';
-        if (playerSpeed < enemySpeed) return 'ENEMY_FIRST';
-        return 'SIMULTANEOUS';
     }
 
     static getRepeatCount(hero) {

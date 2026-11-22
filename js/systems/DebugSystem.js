@@ -1,10 +1,12 @@
-import { gameState } from '../data/gameState.js';
+import { gameState, createTeam } from '../data/gameState.js';
 import { createEnemyInstance, ENEMY_DATABASE } from '../data/enemyData.js';
 import { getCharacterData, getCharacterDeck, getAllCharacterIds } from '../characters/characterRegistry.js';
 import { DeckSystem } from './DeckSystem.js';
 import { REWARD_CARD_POOL } from '../data/rewardPoolData.js';
 import { CombatSystem } from './CombatSystem.js';
 import { MoveRunner, MOVE_HANDLERS } from './MoveRunner.js';
+import { AttackFlowSystem } from './AttackFlowSystem.js';
+import { BattleFlowSystem } from './BattleFlowSystem.js';
 
 
 // ============================================================
@@ -203,6 +205,138 @@ function diffSnapshots(a, b) {
 }
 
 
+
+// ============================================================
+// 🧪 S5-c：整場戰鬥對照（無 UI、不打牌、固定種子）
+//   只驅動 BattleFlowSystem + AttackFlowSystem + 敵人 AI，用來抓行動流程的退步。
+//   成員速度加成 +100 → 玩家方必定最快：沒有平手、沒有比玩家快的敵人，
+//   這樣舊流程與新時間軸的行動順序與 RNG 消耗順序相同，可以逐字比對。
+//   不涵蓋：卡片、主動技能、重骰、目標選擇（一律選第一個候選）。
+// ============================================================
+const BATTLE_SNAP_PREFIX = 'dice_battle_snapshot_';
+const BATTLE_MAX_TURNS = 40;
+const BATTLE_LOG_CAP = 600;
+
+// 單人案例：可跨版本比對（S5 前後）
+const BATTLE_CASES = [
+    { id: 'forest_hero',       party: ['hero'],      enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'forest_berserker',  party: ['swordsman'], enemies: ['goblin_berserker', 'goblin'] },
+    { id: 'bandit',            party: ['hero'],      enemies: ['bandit', 'wanted_criminal'] },
+    { id: 'boundary_four',     party: ['swordsman'], enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'deadcity',          party: ['hero'],      enemies: ['undead', 'skeleton', 'ghost_small'] },
+    { id: 'boss_dragon',       party: ['hero'],      enemies: ['black_dragon'] },
+    { id: 'boss_knight',       party: ['swordsman'], enemies: ['corpse_knight'] }
+];
+
+// 多人案例：只能拿 S5 之後的版本當基準（舊流程不支援多人）
+const BATTLE_CASES_MULTI = [
+    { id: 'multi_forest',   party: ['hero', 'swordsman'], enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'multi_boundary', party: ['hero', 'swordsman'], enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'multi_boss',     party: ['hero', 'swordsman'], enemies: ['corpse_knight'] }
+];
+
+function snapBattleEntity(e) {
+    const o = snapEntity(e);
+    ['swordIntent', 'stance', 'insightStacks'].forEach(k => { if (e[k] !== undefined) o[k] = e[k]; });
+    return o;
+}
+
+function runBattleCase(c) {
+    const key = `battle|${c.id}`;
+    const prev = {
+        party: CombatSystem._activeParty, enemies: CombatSystem._activeEnemies, log: CombatSystem._battleLog,
+        team: CombatSystem._activeTeam, roster: CombatSystem._roster, handler: CombatSystem._memberDeathHandler,
+        acting: CombatSystem._actingMember
+    };
+    const logs = [];
+    const push = (m, sender, right) => logs.push(right ? `${m} ｜ ${right}` : String(m));
+
+    try {
+        return withSeed(key, () => {
+            const members = c.party.map(id => {
+                const d = getCharacterData(id);
+                const m = JSON.parse(JSON.stringify(d));
+                gameState._restoreFunctionFields(m, d);
+                Object.assign(m, { hp: 300, maxHp: 300, atk: 8, speedBonus: 100, gold: 100 });
+                return m;
+            });
+            const team = createTeam({ gold: 100 });
+            const enemies = c.enemies.map(id => createEnemyInstance(id, c.tier || 0)).filter(Boolean);
+
+            CombatSystem.setActiveParty(members);
+            CombatSystem.setActiveTeam(team);
+            CombatSystem.setActiveEnemies(enemies);
+            CombatSystem.setBattleLog(push);
+            CombatSystem.setMemberDeathHandler(() => {});
+
+            const deckSys = new DeckSystem([]);   // 不打牌：空牌組
+            const ctx = { hero: members[0], party: members, team, enemies, playerSpeedDice: 0, lastActionDice: null, log: push };
+
+            let turn = 0, outcome = 'timeout', err = null;
+            try {
+                while (turn < BATTLE_MAX_TURNS) {
+                    turn += 1;
+                    BattleFlowSystem.initializeTurn(members, enemies, turn, deckSys, ctx, (m, s) => push(m, s));
+                    let step = AttackFlowSystem.begin(ctx);
+                    let guard = 0;
+                    while (step.type !== 'DONE') {
+                        if (++guard > 500) throw new Error('攻擊流程超過 500 步，疑似無限迴圈');
+                        if (step.type === 'NEED_TARGET') step = AttackFlowSystem.resume(ctx, { target: step.candidates[0] });
+                        else if (step.type === 'NEED_REROLL_CONFIRM') step = AttackFlowSystem.resume(ctx, { reroll: false });
+                        else if (step.type === 'ACTION_UPDATE') { CombatSystem.reapPartyDeaths(); step = AttackFlowSystem.resume(ctx); }
+                        else throw new Error(`未知的 step 類型: ${step.type}`);
+                    }
+                    CombatSystem.reapPartyDeaths();
+                    const st = BattleFlowSystem.checkBattleStatus(members, enemies);
+                    if (st.status !== 'ongoing') { outcome = st.status; break; }
+                }
+            } catch (e) { err = String((e && e.message) || e); }
+
+            return {
+                err, outcome, turns: turn,
+                party: members.map(snapBattleEntity),
+                enemies: enemies.map(snapBattleEntity),
+                logLen: logs.length,
+                log: logs.slice(0, BATTLE_LOG_CAP)
+            };
+        });
+    } finally {
+        CombatSystem._activeParty = prev.party;
+        CombatSystem._activeEnemies = prev.enemies;
+        CombatSystem._battleLog = prev.log;
+        CombatSystem._activeTeam = prev.team;
+        CombatSystem._roster = prev.roster;
+        CombatSystem._memberDeathHandler = prev.handler;
+        CombatSystem._actingMember = prev.acting;
+    }
+}
+
+function diffBattle(a, b) {
+    const diffs = [];
+    const fieldDiff = (label, p, q, what) => new Set([...Object.keys(p), ...Object.keys(q)]).forEach(f => {
+        if (JSON.stringify(p[f]) !== JSON.stringify(q[f])) what.push(`${label}.${f}: ${JSON.stringify(p[f])} → ${JSON.stringify(q[f])}`);
+    });
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(key => {
+        const x = a[key], y = b[key];
+        if (!x || !y) { diffs.push({ key, what: x ? '只存在於 A' : '只存在於 B' }); return; }
+        if (JSON.stringify(x) === JSON.stringify(y)) return;
+        const what = [];
+        ['err', 'outcome', 'turns', 'logLen'].forEach(f => { if (x[f] !== y[f]) what.push(`${f}: ${x[f]} → ${y[f]}`); });
+        ['party', 'enemies'].forEach(f => {
+            const n = Math.max(x[f].length, y[f].length);
+            for (let i = 0; i < n; i++) fieldDiff(`${f}[${i}]`, x[f][i] || {}, y[f][i] || {}, what);
+        });
+        const i = x.log.findIndex((l, idx) => l !== y.log[idx]);
+        if (i !== -1 || x.log.length !== y.log.length) {
+            const idx = i === -1 ? Math.min(x.log.length, y.log.length) : i;
+            what.push(`log[${idx}]: "${x.log[idx]}" → "${y.log[idx]}"`);
+        }
+        diffs.push({ key, what: what.join(' ; ') });
+    });
+    return diffs;
+}
+
+
 export const DebugSystem = {
     _game: null,
     init(game) { this._game = game; },
@@ -365,9 +499,9 @@ export const DebugSystem = {
         }
 
         const count = opts.count || 1;
-        const ownerId = opts.ownerId || (isBattleRunning ? battleScene.hero.id : (gameState.hero && gameState.hero.id)) || null;
         const battleScene = this._game.scene.getScene('BattleScene');
         const isBattleRunning = battleScene && battleScene.scene.isActive();
+        const ownerId = opts.ownerId || (isBattleRunning ? battleScene.hero.id : (gameState.hero && gameState.hero.id)) || null;
         const targetDeckSys = isBattleRunning ? battleScene.deckSys : gameState.deckSys;
 
         if (!targetDeckSys) {
@@ -472,6 +606,54 @@ export const DebugSystem = {
             if (diffs.length === 0) console.log(`✅ 與${label}比對：零差異（${Object.keys(passA).length} 筆${missingCount ? `，其中 ${missingCount} 筆基準缺漏未比對` : ''}）`);
             else { console.error(`❌ 與${label}比對：${diffs.length} 筆差異`); console.table(diffs); }
             return { ok: diffs.length === 0 && missingCount === 0, diffs };
+        }
+        return { ok: true, cases: cases.length };
+    },
+
+    compareBattle(opts = {}) {
+        const cases = [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])]
+            .filter(c => !opts.caseId || c.id === opts.caseId);
+        if (cases.length === 0) { console.error(`⚠️ 找不到案例 ${opts.caseId}`); return { ok: false }; }
+
+        const runAll = () => Object.fromEntries(cases.map(c => [c.id, runBattleCase(c)]));
+        const passA = runAll();
+        const passB = runAll();
+        const self = diffBattle(passA, passB);
+        if (self.length > 0) {
+            console.error(`❌ 種子自洽失敗：同一批案例兩次結果不同（${self.length} 筆）`);
+            console.table(self);
+            return { ok: false, selfCheck: self };
+        }
+        console.log('✅ 種子自洽：兩次執行結果完全一致');
+
+        console.table(Object.entries(passA).map(([id, r]) => ({
+            案例: id, 結果: r.outcome, 回合: r.turns, 戰報行數: r.logLen, 例外: r.err || ''
+        })));
+        const errs = Object.entries(passA).filter(([, r]) => r.err);
+        if (errs.length) console.warn(`⚠️ ${errs.length} 個案例執行時丟出例外（已記入快照）`);
+
+        if (opts.save) {
+            try {
+                localStorage.setItem(BATTLE_SNAP_PREFIX + opts.save, JSON.stringify(passA));
+                console.log(`💾 已存戰鬥快照 [${opts.save}]（${Object.keys(passA).length} 個案例）`);
+            } catch (e) { console.error('⚠️ 存入 localStorage 失敗（可能超過容量）：', e); }
+        }
+
+        if (opts.against) {
+            const raw = localStorage.getItem(BATTLE_SNAP_PREFIX + opts.against);
+            if (!raw) { console.error(`⚠️ 找不到戰鬥快照 [${opts.against}]`); return { ok: false }; }
+            const full = JSON.parse(raw);
+            const other = Object.fromEntries(Object.entries(full).filter(([k]) => k in passA));
+            const diffs = diffBattle(passA, other);
+            const missing = diffs.filter(d => d.what === '只存在於 A').length;
+            const real = diffs.filter(d => d.what !== '只存在於 A');
+            if (real.length === 0) {
+                console.log(`✅ 與快照 [${opts.against}] 比對：零差異（${Object.keys(passA).length - missing} 個案例${missing ? `，另有 ${missing} 個案例快照內沒有、未比對` : ''}）`);
+            } else {
+                console.error(`❌ 與快照 [${opts.against}] 比對：${real.length} 個案例有差異`);
+                console.table(real);
+            }
+            return { ok: real.length === 0 && missing === 0, diffs };
         }
         return { ok: true, cases: cases.length };
     },

@@ -1,14 +1,63 @@
 // js/systems/AttackFlowSystem.js
+// S5：統一行動時間軸。每名存活成員與每隻存活敵人依速度排進佇列，輪到才行動。
+//   平手規則：敵人先於玩家方；同為玩家依站位(party 順序)，同為敵人依 enemies 順序。
+//   行動者：ctx._flow.actor（主流程）/ ctx._solo.actor（偷打流程），不再讀 ctx.hero。
 import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
 
 export const AttackFlowSystem = {
+    // ============================================================
+    // 時間軸
+    // ============================================================
+    _buildTimeline(ctx) {
+        const party = ctx.party || [ctx.hero];
+        const members = party
+            .map((m, slot) => ({ kind: 'member', who: m, speed: CombatSystem.getMemberSpeed(m), order: slot }))
+            .filter(e => e.who.hp > 0);
+        const foes = ctx.enemies
+            .map((e, i) => ({ kind: 'enemy', who: e, speed: e.speedDice || 0, order: i }))
+            .filter(e => e.who.hp > 0);
+        return [...members, ...foes].sort((a, b) => {
+            if (b.speed !== a.speed) return b.speed - a.speed;
+            if (a.kind !== b.kind) return a.kind === 'member' ? -1 : 1;
+            return a.order - b.order;
+        });
+    },
+
     begin(ctx) {
-        const totalTimes = ctx.hero.atkCount;
-        ctx._flow = { timesRemaining: totalTimes, pendingReattacks: 0, totalTimes };
-        ctx._enemyActedSet = new Set();
-        ctx._pendingOrderedActions = new Set();
-        return this._startAction(ctx);
+        ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0 };
+        return this._nextActor(ctx);
+    },
+
+    // 取下一個行動者：敵人直接執行，成員則進入該成員的攻擊骰行動
+    // 戰鬥中途召喚的敵人不在佇列內，下回合才會行動
+    _nextActor(ctx) {
+        const flow = ctx._flow;
+        while (true) {
+            const over = ctx.enemies.every(e => e.hp <= 0) || ctx.party.every(m => m.hp <= 0);
+            if (over || flow.cursor >= flow.queue.length) {
+                CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+                CombatSystem.setActingMember(null);
+                ctx._flow = null;
+                return { type: 'DONE' };
+            }
+
+            const entry = flow.queue[flow.cursor++];
+            if (entry.who.hp <= 0) continue;   // 輪到前已死亡（含同速被先打死）：跳過
+
+            if (entry.kind === 'enemy') {
+                this._executeEnemyAction(ctx, entry.who);
+                continue;
+            }
+
+            flow.actor = entry.who;
+            flow.pendingReattacks = 0;
+            flow.totalTimes = entry.who.atkCount || 1;
+            flow.timesRemaining = flow.totalTimes;
+            if (ctx.party.length > 1) ctx.log(`▶ 輪到 ${entry.who.name} 行動`, 'system');
+            CombatSystem.setActingMember(entry.who);
+            return this._startAction(ctx);
+        }
     },
 
     resume(ctx, payload = {}) {
@@ -25,24 +74,32 @@ export const AttackFlowSystem = {
     },
 
     _startAction(ctx) {
-        const { hero, enemies } = ctx;
         const flow = ctx._flow;
+        const hero = flow.actor;
 
-        if (enemies.every(e => e.hp <= 0) || hero.hp <= 0 || flow.timesRemaining <= 0) {
-            this._flushPendingOrderedActions(ctx);
-            CombatSystem.closeFirstStrikeWindow(hero);   // 🟢 保險：整段流程結束後補行動的敵人若觸發反擊，不讓視窗殘留到下一次行動
-            ctx._flow = null;
-            return { type: 'DONE' };
+        if (ctx.enemies.every(e => e.hp <= 0) || hero.hp <= 0 || flow.timesRemaining <= 0) {
+            CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+            return this._nextActor(ctx);
         }
 
         flow.timesRemaining -= 1;
-        flow.actionIndex = flow.totalTimes - flow.timesRemaining;   // 🟢 新增：1=第1次行動，2=第2次...
+        flow.actionIndex = flow.totalTimes - flow.timesRemaining;   // 1=第1次行動，2=第2次...
         return this._rollAndProceed(ctx);
     },
 
+    // ============================================================
+    // 偷打流程（瞬・連擊、再攻擊）：不比速度、敵方不反應
+    // ============================================================
     beginSolo(ctx) {
-        ctx._solo = { pendingReattacks: 0 };
+        // 主流程內嵌時沿用目前行動者；卡片觸發時為出牌者（finalizeCardPlay 設定的 acting member）
+        const actor = (ctx._flow && ctx._flow.actor) || CombatSystem.getActingMember() || ctx.hero;
+        ctx._solo = { pendingReattacks: 0, actor };
         return this._soloRoll(ctx);
+    },
+
+    _endSolo(ctx) {
+        ctx._solo = null;
+        CombatSystem.setActingMember(ctx._flow ? ctx._flow.actor : null);
     },
 
     resumeSolo(ctx, payload = {}) {
@@ -53,11 +110,11 @@ export const AttackFlowSystem = {
         return { type: 'DONE' };
     },
 
-        // 🟢 加權版本：可依需求調整每個骰值的相對權重
+    // 🟢 加權版本：可依需求調整每個骰值的相對權重
     _rollMainActionDice(actionIndex) {
         if (actionIndex > 1) {
             const weightedPool = [
-                { value: 1, weight: 3 },   // 普攻，權重2
+                { value: 1, weight: 3 },   // 普攻
                 { value: 3, weight: 2 },   // 爆擊
                 { value: 5, weight: 1 }    // 閃避
             ];
@@ -72,10 +129,9 @@ export const AttackFlowSystem = {
         return Phaser.Math.Between(1, 6);
     },
 
-    // 🟢 共用：威壓/指定骰覆蓋判定 + 擲骰。actionIndex 給 undefined 或 1 時走平均骰(1~6)，
-    // 給 >1 時走加權池（目前只有主流程第2次以後行動會用到）
-    _rollActionDice(ctx, actionIndex) {
-        const { hero } = ctx;
+    // 共用：威壓/指定骰覆蓋判定 + 擲骰。flowState = ctx._flow 或 ctx._solo（取其 actor）
+    _rollActionDice(ctx, flowState, actionIndex) {
+        const hero = flowState.actor;
         let actionDice;
         let allowReroll = true;
         const pressureFx = EffectEngine.getEntry(hero, 'debuff_pressure');
@@ -96,7 +152,7 @@ export const AttackFlowSystem = {
         return { actionDice, allowReroll };
     },
 
-    // 🟢 共用：查詢剩餘重骰次數，需要確認就回傳 NEED_REROLL_CONFIRM step，否則回傳 null
+    // 共用：查詢剩餘重骰次數（目前仍掛在 ctx.hero，S9 搬到 team.activeEffects）
     _checkRerollStep(ctx, actionDice, allowReroll) {
         const rerollsLeft = EffectEngine.getCounterRemaining(ctx.hero, 'reroll_attack_dice');
         if (allowReroll && rerollsLeft > 0) {
@@ -105,7 +161,7 @@ export const AttackFlowSystem = {
         return null;
     },
 
-    // 🟢 共用：消耗一次重骰次數、重新擲骰、寫入log，回傳新骰值
+    // 共用：消耗一次重骰次數、重新擲骰、寫入log，回傳新骰值
     _consumeRerollAndReroll(ctx, actionIndex) {
         EffectEngine.consumeCounter(ctx.hero, 'reroll_attack_dice');
         const newDice = this._rollMainActionDice(actionIndex);
@@ -114,10 +170,9 @@ export const AttackFlowSystem = {
         return newDice;
     },
 
-    // 🟢 共用：依骰值取得技能範圍，處理嘲諷鎖定與「僅剩一隻敵人不用選」的情況。
-    // needsTarget=true 時呼叫端要跳出 NEED_TARGET 選擇 UI，target 此時為 null
-    _resolveScopeAndTarget(ctx, actionDice) {
-        const { hero, enemies } = ctx;
+    // 共用：依骰值取得技能範圍，處理嘲諷鎖定與「僅剩一隻敵人不用選」的情況
+    _resolveScopeAndTarget(ctx, hero, actionDice) {
+        const { enemies } = ctx;
         const skill = hero.diceSkills[actionDice];
         const scope = (skill && skill.scope) || 'SINGLE_ENEMY';
         const aliveEnemies = enemies.filter(e => e.hp > 0);
@@ -138,12 +193,13 @@ export const AttackFlowSystem = {
         return { skill, scope, aliveEnemies, target, needsTarget: false };
     },
 
-    // 🟢 共用：主流程與偷打流程都靠這個實際執行一次骰子技能，flowState 傳 ctx._flow 或 ctx._solo
+    // 共用：主流程與偷打流程實際執行一次骰子技能，flowState 傳 ctx._flow 或 ctx._solo
     _executePlayerDiceActionCore(ctx, dice, targetEnemy, flowState, savedFlyingState = null) {
-        const { hero } = ctx;
+        const hero = flowState.actor;
         const skill = hero.diceSkills[dice];
         if (!skill) return;
 
+        CombatSystem.setActingMember(hero);   // 擊殺歸屬、凍傷來源算在行動者身上
         const checkFlyingState = savedFlyingState !== null ? savedFlyingState : (targetEnemy ? targetEnemy.isFlying : false);
 
         if (targetEnemy && checkFlyingState) {
@@ -156,25 +212,27 @@ export const AttackFlowSystem = {
     },
 
     _soloRoll(ctx) {
-        const { hero, enemies } = ctx;
+        const { enemies } = ctx;
+        const solo = ctx._solo;
+        const hero = solo.actor;
         if (enemies.every(e => e.hp <= 0) || hero.hp <= 0) {
-            ctx._solo = null;
+            this._endSolo(ctx);
             return { type: 'DONE' };
         }
 
-        const { actionDice, allowReroll } = this._rollActionDice(ctx);
-        ctx._solo.actionDice = actionDice;
+        const { actionDice, allowReroll } = this._rollActionDice(ctx, solo);
+        solo.actionDice = actionDice;
 
         const rerollStep = this._checkRerollStep(ctx, actionDice, allowReroll);
         if (rerollStep) {
-            ctx._solo.stage = 'WAIT_REROLL';
+            solo.stage = 'WAIT_REROLL';
             return rerollStep;
         }
 
         return this._soloContinue(ctx, actionDice);
     },
 
-        _soloAfterRerollDecision(ctx, payload) {
+    _soloAfterRerollDecision(ctx, payload) {
         const solo = ctx._solo;
         if (!solo) return { type: 'DONE' };
 
@@ -194,12 +252,13 @@ export const AttackFlowSystem = {
     },
 
     _soloContinue(ctx, actionDice) {
-        const { scope, aliveEnemies, target, needsTarget } = this._resolveScopeAndTarget(ctx, actionDice);
+        const solo = ctx._solo;
+        const { scope, aliveEnemies, target, needsTarget } = this._resolveScopeAndTarget(ctx, solo.actor, actionDice);
 
         if (needsTarget) {
-            ctx._solo.stage = 'WAIT_TARGET';
-            ctx._solo.pendingScope = scope;
-            ctx._solo.pendingDice = actionDice;
+            solo.stage = 'WAIT_TARGET';
+            solo.pendingScope = scope;
+            solo.pendingDice = actionDice;
             return { type: 'NEED_TARGET', candidates: aliveEnemies };
         }
 
@@ -212,7 +271,8 @@ export const AttackFlowSystem = {
     },
 
     _soloExecute(ctx, actionDice, scope, chosenTarget) {
-        const { hero, enemies } = ctx;
+        const { enemies } = ctx;
+        const hero = ctx._solo.actor;
         const repeatCount = CombatSystem.getRepeatCount(hero);
 
         if (scope === 'SELF') {
@@ -223,27 +283,25 @@ export const AttackFlowSystem = {
         } else if (scope === 'ALL_ENEMIES') {
             enemies.forEach(enemy => {
                 if (enemy.hp <= 0 || hero.hp <= 0) return;
-                // 🟢 保存敵人飛行狀態，確保多次攻擊時狀態一致
                 const wasFlying = enemy.isFlying;
                 for (let r = 0; r < repeatCount; r++) {
                     if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceActionSolo(ctx, actionDice, enemy, wasFlying);
                 }
             });
         } else if (chosenTarget && chosenTarget.hp > 0) {
-            // 🟢 保存目標飛行狀態，確保多次攻擊時狀態一致
             const wasFlying = chosenTarget.isFlying;
             for (let r = 0; r < repeatCount; r++) {
                 if (hero.hp > 0 && chosenTarget.hp > 0) this._executePlayerDiceActionSolo(ctx, actionDice, chosenTarget, wasFlying);
             }
         }
 
-        CombatSystem.closeFirstStrikeWindow(hero);
+        CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
 
         if (ctx._solo.pendingReattacks > 0) {
             ctx._solo.pendingReattacks -= 1;
             return this._soloRoll(ctx);
         }
-        ctx._solo = null;
+        this._endSolo(ctx);
         return { type: 'DONE' };
     },
 
@@ -251,9 +309,12 @@ export const AttackFlowSystem = {
         this._executePlayerDiceActionCore(ctx, dice, targetEnemy, ctx._solo, savedFlyingState);
     },
 
+    // ============================================================
+    // 主流程：目前行動者的一次攻擊骰行動
+    // ============================================================
     _rollAndProceed(ctx) {
         const flow = ctx._flow;
-        const { actionDice, allowReroll } = this._rollActionDice(ctx, flow.actionIndex);
+        const { actionDice, allowReroll } = this._rollActionDice(ctx, flow, flow.actionIndex);
         flow.actionDice = actionDice;
 
         const rerollStep = this._checkRerollStep(ctx, actionDice, allowReroll);
@@ -285,12 +346,13 @@ export const AttackFlowSystem = {
     },
 
     _continueWithDice(ctx, actionDice) {
-        const { scope, aliveEnemies, target, needsTarget } = this._resolveScopeAndTarget(ctx, actionDice);
+        const flow = ctx._flow;
+        const { scope, aliveEnemies, target, needsTarget } = this._resolveScopeAndTarget(ctx, flow.actor, actionDice);
 
         if (needsTarget) {
-            ctx._flow.stage = 'WAIT_TARGET';
-            ctx._flow.pendingScope = scope;
-            ctx._flow.pendingDice = actionDice;
+            flow.stage = 'WAIT_TARGET';
+            flow.pendingScope = scope;
+            flow.pendingDice = actionDice;
             return { type: 'NEED_TARGET', candidates: aliveEnemies };
         }
 
@@ -303,8 +365,10 @@ export const AttackFlowSystem = {
         return this._executeAction(ctx, flow.pendingDice, flow.pendingScope, target);
     },
 
+    // 行動順序已由時間軸決定，這裡只管「在自己的位置把這次行動打完」
     _executeAction(ctx, actionDice, scope, chosenTarget) {
-        const { hero, enemies } = ctx;
+        const { enemies } = ctx;
+        const hero = ctx._flow.actor;
         const wasDouble = hero.doubleNextAction;
         const repeatCount = CombatSystem.getRepeatCount(hero);
         if (wasDouble) {
@@ -312,36 +376,26 @@ export const AttackFlowSystem = {
         }
 
         if (scope === 'SELF') {
-            // 🟢 SELF 行動也要比速度：比玩家快的敵人先出手 → 玩家行動 → 其餘敵人（含速度平手）
-            const before = [], after = [];
-            enemies.forEach(e => {
-                if (e.hp <= 0) return;
-                const order = CombatSystem.resolveTurnOrder(ctx.playerSpeedDice, e.speedDice);
-                (order === 'ENEMY_FIRST' ? before : after).push(e);   // 平手 → after：玩家行動先生效
-            });
-            before.sort((a, b) => (b.speedDice || 0) - (a.speedDice || 0))
-                  .forEach(e => { if (e.hp > 0 && hero.hp > 0) this._resolveBystanderEnemy(ctx, e); });
-
             for (let r = 0; r < repeatCount; r++) {
                 if (hero.hp <= 0) break;
                 this._executePlayerDiceAction(ctx, actionDice, null);
             }
-
-            after.forEach(e => { if (e.hp > 0 && hero.hp > 0) this._resolveBystanderEnemy(ctx, e); });
         } else if (scope === 'ALL_ENEMIES') {
-            enemies.forEach(enemy => this._resolvePlayerVsEnemy(ctx, enemy, actionDice, repeatCount));
-        } else {
             enemies.forEach(enemy => {
                 if (enemy.hp <= 0 || hero.hp <= 0) return;
-                if (chosenTarget && enemy === chosenTarget) {
-                    this._resolvePlayerVsEnemy(ctx, enemy, actionDice, repeatCount);
-                } else {
-                    this._resolveBystanderEnemy(ctx, enemy);
+                const wasFlying = enemy.isFlying;   // 多次攻擊時狀態一致
+                for (let r = 0; r < repeatCount; r++) {
+                    if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceAction(ctx, actionDice, enemy, wasFlying);
                 }
             });
+        } else if (chosenTarget && chosenTarget.hp > 0) {
+            const wasFlying = chosenTarget.isFlying;
+            for (let r = 0; r < repeatCount; r++) {
+                if (hero.hp > 0 && chosenTarget.hp > 0) this._executePlayerDiceAction(ctx, actionDice, chosenTarget, wasFlying);
+            }
         }
 
-        CombatSystem.closeFirstStrikeWindow(hero);
+        CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
 
         return this._finishActionSegment(ctx);
     },
@@ -370,101 +424,18 @@ export const AttackFlowSystem = {
         return this._finishActionSegment(ctx);
     },
 
-    _resolvePlayerVsEnemy(ctx, enemy, actionDice, repeatCount) {
-        const { hero } = ctx;
-        if (enemy.hp <= 0 || hero.hp <= 0) return;
-
-        ctx._enemyActedSet = ctx._enemyActedSet || new Set();
-        const alreadyActed = ctx._enemyActedSet.has(enemy);
-
-        const order = CombatSystem.resolveTurnOrder(ctx.playerSpeedDice, enemy.speedDice);
-
-        if (order === 'PLAYER_FIRST') {
-            // 🟢 新增：在攻擊前保存飛行狀態，確保多次攻擊時狀態一致
-            const wasFlying = enemy.isFlying;
-            for (let r = 0; r < repeatCount; r++) {
-                if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceAction(ctx, actionDice, enemy, wasFlying);
-            }
-            if (!alreadyActed && enemy.hp > 0) {
-                ctx._pendingOrderedActions.add(enemy);
-            }
-        } else if (order === 'ENEMY_FIRST') {
-            if (!alreadyActed) {
-                ctx._enemyActedSet.add(enemy);
-                this._executeEnemyAction(ctx, enemy);
-            }
-            if (hero.hp > 0 && enemy.hp > 0) {
-                for (let r = 0; r < repeatCount; r++) {
-                    if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceAction(ctx, actionDice, enemy, enemy.isFlying);
-                }
-            }
-        } else {
-            // 修改後
-            let pActionLog = [];
-            let eActionLog = [];
-            const wasFlying = enemy.isFlying;
-            for (let r = 0; r < repeatCount; r++) {
-                if (hero.hp <= 0 || enemy.hp <= 0) break;
-                if (wasFlying) {
-                    pActionLog.push(`💨 ${enemy.name} 處於【飛翔】狀態，攻擊骰完全打不中！`);
-                } else {
-                    const pSkill = hero.diceSkills[actionDice];
-                    if (pSkill) pSkill.execute(hero, enemy, CombatSystem, (m) => pActionLog.push(m), ctx._flow, ctx.enemies);
-                }
-            }
-
-            if (!alreadyActed && enemy.hp > 0) {
-                ctx._enemyActedSet.add(enemy);
-                const enemyIntent = CombatSystem.resolveEnemyIntent(enemy);
-                enemy.executeAction(enemy, enemyIntent, hero, CombatSystem, (m) => eActionLog.push(m), ctx.enemies);
-            }
-            CombatSystem.tickActionDOT(hero, (m) => pActionLog.push(m));
-
-            ctx.log(pActionLog.join(' '), 'simultaneous', eActionLog.join(' '));
-        }
-    },
-
     _executePlayerDiceAction(ctx, dice, targetEnemy, savedFlyingState = null) {
         this._executePlayerDiceActionCore(ctx, dice, targetEnemy, ctx._flow, savedFlyingState);
     },
 
+    // 敵人行動：目標暫取隊長（S7 起改為預告時鎖定的對象）
     _executeEnemyAction(ctx, enemy) {
-        if (enemy && enemy.hp > 0) {
-            const intent = CombatSystem.resolveEnemyIntent(enemy);
-            enemy.executeAction(enemy, intent, ctx.hero, CombatSystem, (m) => ctx.log(m, 'enemy'), ctx.enemies);
-        }
-    },
-
-
-    // 🟢 新增：非本次骰選定目標的「路人」敵人，也要比速度決定立即行動或延後排隊，
-    // 不能一律當成「立刻行動」，否則玩家對其他敵人明明比較快，卻因為牠只是路人身分
-    // 而搶先出手，造成行動順序交錯
-    _resolveBystanderEnemy(ctx, enemy) {
-        const { hero } = ctx;
-        if (enemy.hp <= 0 || hero.hp <= 0) return;
-        ctx._enemyActedSet = ctx._enemyActedSet || new Set();
-        if (ctx._enemyActedSet.has(enemy)) return;
-
-        const order = CombatSystem.resolveTurnOrder(ctx.playerSpeedDice, enemy.speedDice);
-        if (order === 'PLAYER_FIRST') {
-            ctx._pendingOrderedActions.add(enemy); // 延後到整段流程結束，統一排序後才行動
-        } else {
-            ctx._enemyActedSet.add(enemy);
-            this._executeEnemyAction(ctx, enemy);
-        }
-    },
-
-    _flushPendingOrderedActions(ctx) {
-        if (!ctx._pendingOrderedActions || ctx._pendingOrderedActions.size === 0) return;
-        const sorted = Array.from(ctx._pendingOrderedActions)
-            .sort((a, b) => (b.speedDice || 0) - (a.speedDice || 0)); // 🟢 速度快的敵人先補行動
-        sorted.forEach(enemy => {
-            if (!ctx._enemyActedSet.has(enemy) && enemy.hp > 0 && ctx.hero.hp > 0) {
-                ctx._enemyActedSet.add(enemy);
-                this._executeEnemyAction(ctx, enemy);
-            }
-        });
-        ctx._pendingOrderedActions.clear();
-    },
-
+        if (!enemy || enemy.hp <= 0) return;
+        const target = CombatSystem.getLead();
+        if (!target || target.hp <= 0) return;
+        CombatSystem.setActingMember(null);
+        const intent = CombatSystem.resolveEnemyIntent(enemy);
+        enemy.executeAction(enemy, intent, target, CombatSystem, (m) => ctx.log(m, 'enemy'), ctx.enemies);
+        CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+    }
 };

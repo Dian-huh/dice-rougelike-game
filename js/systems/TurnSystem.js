@@ -38,7 +38,8 @@ export class TurnSystem {
             fused.currentIntent = CombatSystem.applyStunOverride(fused, fused.currentIntent);
             fused._intentLockedInBreak = fused.isBreak;
         }
+        members.forEach(m => { m.speedRoll = Phaser.Math.Between(1, 6); });
         const lead = members[0];
-        return { playerSpeedDice: Phaser.Math.Between(1, 6) + CombatSystem.getEffectiveSpeedBonus(lead) };
+        return { playerSpeedDice: lead ? CombatSystem.getMemberSpeed(lead) : 0 };
     }
 }

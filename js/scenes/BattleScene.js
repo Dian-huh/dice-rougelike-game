@@ -911,7 +911,9 @@ export class BattleScene extends Phaser.Scene {
         .on('pointerdown', () => {
             if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
             BattleFlowSystem.consumeSpeedReroll(this.hero);
-            this.battleCtx.playerSpeedDice = Phaser.Math.Between(1, 6) + CombatSystem.getEffectiveSpeedBonus(this.hero);
+            const lead = CombatSystem.getLead();
+            lead.speedRoll = Phaser.Math.Between(1, 6);
+            this.battleCtx.playerSpeedDice = CombatSystem.getMemberSpeed(lead);
             this.appendLog(`🔄 重骰速度骰：新結果 [ ${this.battleCtx.playerSpeedDice} ]`, 'system');
             this.renderSpeedRerollButton();
             this.updateUI();
@@ -1304,9 +1306,12 @@ export class BattleScene extends Phaser.Scene {
         let overrideText = this.hero.overrideDice !== null ? `(預定: ${this.hero.overrideDice})` : '';
         let lastDiceText = this.battleCtx.lastActionDice !== null ? `上次攻擊骰: [ ${this.battleCtx.lastActionDice} ]` : '攻擊骰: 未擲骰';
         
+        const speedText = this.party.filter(m => m.hp > 0)
+            .map(m => this.party.length > 1 ? `${m.name}[${CombatSystem.getMemberSpeed(m)}]` : `[ ${CombatSystem.getMemberSpeed(m)} ]`).join(' ');
+
         this.diceBoardText.setText(
             `【第 ${this.turnCount} 回合】\n` +
-            `🎲 速度骰：玩家 [ ${this.battleCtx.playerSpeedDice} ]\n` +
+            `🎲 速度骰：玩家 ${speedText}\n` +
             `${lastDiceText} ${overrideText}`
         );
 
@@ -1320,13 +1325,16 @@ export class BattleScene extends Phaser.Scene {
         const effArmorMax = CombatSystem.getEffectiveArmorMax(this.hero);
         
 
+        const partyLine = this.party.length > 1
+            ? '\n隊伍：' + this.party.map(m => `${m.hp > 0 ? '' : '💀'}${m.name} ${m.hp}/${m.maxHp}`).join(' | ')
+            : '';
         this.heroText.setText(
             `[ 🛡️ ${this.hero.name} ]  💰 金幣: ${this.hero.gold || 0}${passivesText}${statusText}\n` +
             `HP: ${this.hero.hp}/${this.hero.maxHp} | 格擋: ${this.hero.block} | 閃避: ${this.hero.dodgeCount || 0} 次\n` +
             `魔力: ${this.hero.mana}/${CombatSystem.getTeamMaxMana()} | 攻擊力: ${effAtk}\n` +
             `爆擊增益: +${effCrit} | 回復量: x${this.hero.healRatio + this.hero.battleHealBonus}\n` +
             `護甲值: ${Math.max(0, effArmorMax - (this.hero.armorHits || 0))}/${effArmorMax} ${this.hero.isVulnerable ? '⚠️(破防中!)' : ''}\n` +
-            `主動技能 CD: ${this.hero.cdActiveSkill} 回合`
+            `主動技能 CD: ${this.hero.cdActiveSkill} 回合` + partyLine
         );
 
         // 🟢 改為渲染每隻敵人各自獨立可互動的物件，而非單一整塊文字
