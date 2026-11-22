@@ -64,6 +64,7 @@ export class BattleScene extends Phaser.Scene {
         this.enemies = setup.enemies;
         this.hero = setup.hero;
         this.party = setup.party;
+        this.team = setup.team;
         this.deckSys = setup.deckSys;
         this.currentNode = (data && data.node) ? data.node : null;   // 🟢 階段5：記錄本場戰鬥對應的地圖節點
         
@@ -75,12 +76,15 @@ export class BattleScene extends Phaser.Scene {
         // playerSpeedDice/lastActionDice/firstAttackTriggeredThisBattle 的所有權都搬到這裡
         this.battleCtx = {
             hero: this.hero,
+            party: this.party,
+            team: this.team,
             enemies: this.enemies,
             playerSpeedDice: 0,
             lastActionDice: null,
             log: (m, sender, rightMsg) => this.appendLog(m, sender, rightMsg)
         };
         CombatSystem.setBattleLog(this.battleCtx.log);
+        CombatSystem.setMemberDeathHandler((member) => this.onMemberDeath(member));
         // 🟢 新增：目標選擇 / 攻擊骰結算狀態機相關旗標
         this.isPickingTarget = false;
         this._attackFlowRunning = false;
@@ -833,15 +837,35 @@ export class BattleScene extends Phaser.Scene {
         }
     }
 
+    // 成員倒下：卡片留在牌堆（由 canPlayCard 擋下），戰後才移除；隊長倒下時由下一位存活成員接手畫面上的 hero（S5 起不再需要）
+    onMemberDeath(member) {
+        if (this.party.every(m => m.hp <= 0)) return;   // 全滅由 checkBattleEnd 處理
+        this.appendLog(`💀 ${member.name} 倒下了！名下卡片無法使用，戰鬥結束後永久移除`, 'system');
+        if (member === this.hero) {
+            const next = this.party.find(m => m.hp > 0);
+            if (next) { this.hero = next; this.battleCtx.hero = next; }
+        }
+        this.renderHandUI();
+        this.updateUI();
+    }
+
+    // 戰後：死亡成員永久離隊
+    _settleParty() {
+        const dead = gameState.removeDeadMembers();
+        dead.forEach(m => this.appendLog(`🪦 ${m.name} 永久離開了隊伍，名下卡片一併消失`, 'system'));
+        this.party = gameState.party;
+        this.hero = this.party[0] || this.hero;
+    }
+
     startNewTurn() {
         // 检查战斗是否已结束
-        if (this.enemies.every(e => e.hp <= 0) || this.hero.hp <= 0) return;
+        if (this.enemies.every(e => e.hp <= 0) || this.party.every(m => m.hp <= 0)) return;
 
         this.turnCount += 1;
 
         // 委托给 BattleFlowSystem 处理回合初始化业务逻辑
         BattleFlowSystem.initializeTurn(
-            this.hero,
+            this.party,
             this.enemies,
             this.turnCount,
             this.deckSys,
@@ -1094,7 +1118,8 @@ export class BattleScene extends Phaser.Scene {
                     this._runAttackStep(resumeFn(payload), resumeFn, onDone);
                 });
             });
-        } else if (step.type === 'ACTION_UPDATE') {
+       } else if (step.type === 'ACTION_UPDATE') {
+            CombatSystem.reapPartyDeaths();
             this.updateUI();
             this._runAttackStep(resumeFn(), resumeFn, onDone);
         } else { // 'DONE'
@@ -1147,15 +1172,17 @@ export class BattleScene extends Phaser.Scene {
 
     checkBattleEnd() {
         if (this._battleOver) return true;   // 已經結算過：避免重複排程獎勵/結算畫面
+        CombatSystem.reapPartyDeaths();
         // 使用 BattleFlowSystem 检查战斗状态
-        const status = BattleFlowSystem.checkBattleStatus(this.hero, this.enemies);
+        const status = BattleFlowSystem.checkBattleStatus(this.party, this.enemies);
 
         if (status.status === 'victory') {
             this._battleOver = true;
             this.appendLog(`🎉 區域內所有敵人已被全數擊敗！戰鬥獲勝！`, 'system');
 
             // 清理战斗作用域的临时统计
-            BattleFlowSystem.resolveBattleEnd(status, this.hero);
+            BattleFlowSystem.resolveBattleEnd(status, this.party);
+            this._settleParty();
 
             // 销毁交互 UI
             if (this.handContainer) this.handContainer.destroy();
@@ -1291,12 +1318,12 @@ export class BattleScene extends Phaser.Scene {
         const effAtk = CombatSystem.getEffectiveAtk(this.hero);
         const effCrit = CombatSystem.getEffectiveCritBonus(this.hero);
         const effArmorMax = CombatSystem.getEffectiveArmorMax(this.hero);
-        const effMaxMana = CombatSystem.getEffectiveMaxMana(this.hero);
+        
 
         this.heroText.setText(
             `[ 🛡️ ${this.hero.name} ]  💰 金幣: ${this.hero.gold || 0}${passivesText}${statusText}\n` +
             `HP: ${this.hero.hp}/${this.hero.maxHp} | 格擋: ${this.hero.block} | 閃避: ${this.hero.dodgeCount || 0} 次\n` +
-            `魔力: ${this.hero.mana}/${effMaxMana} | 攻擊力: ${effAtk}\n` +
+            `魔力: ${this.hero.mana}/${CombatSystem.getTeamMaxMana()} | 攻擊力: ${effAtk}\n` +
             `爆擊增益: +${effCrit} | 回復量: x${this.hero.healRatio + this.hero.battleHealBonus}\n` +
             `護甲值: ${Math.max(0, effArmorMax - (this.hero.armorHits || 0))}/${effArmorMax} ${this.hero.isVulnerable ? '⚠️(破防中!)' : ''}\n` +
             `主動技能 CD: ${this.hero.cdActiveSkill} 回合`

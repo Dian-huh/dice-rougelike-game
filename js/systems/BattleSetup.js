@@ -13,10 +13,12 @@ export class BattleSetup {
             const deckSys = data.deckSys;
             const party = data.party || [hero];
             CombatSystem.setActiveParty(party);
+            CombatSystem.setActiveTeam(gameState && gameState.team);
             CombatSystem.setActiveEnemies(data.__debugOverride.enemies);
             return {
                 hero,
                 party,
+                team: gameState && gameState.team,
                 deckSys,
                 currentStage: { name: '🧪 測試關卡', enemies: data.__debugOverride.enemies, rewardConfig: { baseGold: 0 } },
                 enemies: data.__debugOverride.enemies,
@@ -68,8 +70,9 @@ export class BattleSetup {
         EffectEngine.runHook('onEnemiesGenerated', hero, { nodeType: hookNodeType, enemies });
         
         CombatSystem.setActiveParty(party);
+        CombatSystem.setActiveTeam(gameState && gameState.team);
         CombatSystem.setActiveEnemies(enemies);
 
-        return { hero, party, deckSys, currentStage, enemies, isFinalBoss };
+        return { hero, party, team: gameState && gameState.team, deckSys, currentStage, enemies, isFinalBoss };
     }
 }

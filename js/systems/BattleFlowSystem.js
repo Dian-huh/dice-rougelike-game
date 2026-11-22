@@ -20,32 +20,30 @@ export class BattleFlowSystem {
      * 
      * @param turnCount 当前回合数（由调用方维护）
      */
-    static initializeTurn(hero, enemies, turnCount, deckSys, battleCtx, appendLogFn) {
-        // 检查战斗是否已结束
-        if (enemies.every(e => e.hp <= 0) || hero.hp <= 0) {
+    static initializeTurn(party, enemies, turnCount, deckSys, battleCtx, appendLogFn) {
+        if (enemies.every(e => e.hp <= 0) || party.every(m => m.hp <= 0)) {
             return false;
         }
 
-        // 调用 TurnSystem 进行回合初始化：重置魔力、冷却，生成敌人骰子
         const { playerSpeedDice } = TurnSystem.startTurn(
-            hero, enemies, turnCount,
+            party, enemies, turnCount,
             (m, sender) => appendLogFn(m, sender)
         );
         battleCtx.playerSpeedDice = playerSpeedDice;
 
-        // 补充手牌
-        deckSys.fillHandToMax(CombatSystem.getEffectiveMaxMana(hero));
+        // 補充手牌：手牌上限 ＝ 團隊魔力上限
+        deckSys.fillHandToMax(CombatSystem.getTeamMaxMana());
 
-        // 第一回合触发 onBattleStart hook
         if (turnCount === 1) {
-            EffectEngine.runHook('onBattleStart', hero, {
-                log: (m, sender) => appendLogFn(m, sender),
-                deckSys: deckSys
+            party.filter(m => m.hp > 0).forEach(m => {
+                EffectEngine.runHook('onBattleStart', m, {
+                    log: (msg, sender) => appendLogFn(msg, sender),
+                    deckSys: deckSys
+                });
             });
         }
 
         appendLogFn(`--- 第 ${turnCount} 回合開始 ---`, 'system');
-
         return true;
     }
 
@@ -53,13 +51,13 @@ export class BattleFlowSystem {
      * 检查战斗是否已结束
      * @returns { status: 'ongoing' | 'victory' | 'defeat', allDead?: boolean }
      */
-    static checkBattleStatus(hero, enemies) {
+    static checkBattleStatus(party, enemies) {
         const allDead = enemies.every(e => e.hp <= 0);
         if (allDead) {
             return { status: 'victory', allDead: true };
         }
 
-        if (hero.hp <= 0) {
+        if (party.every(m => m.hp <= 0)) {   // 全員倒下才算失敗
             return { status: 'defeat', allDead: false };
         }
 
@@ -101,12 +99,10 @@ export class BattleFlowSystem {
      * 处理战斗结束后的清理
      * 返回结算数据，UI 负责显示
      */
-    static resolveBattleEnd(status, hero) {
-
+    static resolveBattleEnd(status, party) {
         if (status.status === 'victory') {
-            // 重置战斗作用域的临时统计
-            CombatSystem.resetBattleScopedStats(hero);
-            return { victory: true, isFinalBoss: false }; // isFinalBoss 由外部传入
+            party.forEach(m => CombatSystem.resetBattleScopedStats(m));
+            return { victory: true, isFinalBoss: false };
         }
 
         if (status.status === 'defeat') {

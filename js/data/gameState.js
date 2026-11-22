@@ -43,6 +43,16 @@ export const gameState = {
         members.forEach(m => bindTeamFields(m, this.team));
     },
 
+    // 戰後結算：死亡成員永久離隊，其卡片自永久牌組移除；就地修改 party 陣列
+    removeDeadMembers() {
+        const survivors = this.party.filter(m => m.hp > 0);
+        if (survivors.length === 0) return [];   // 防呆：全滅不處理
+        const dead = this.party.filter(m => m.hp <= 0);
+        dead.forEach(m => { if (this.deckSys) this.deckSys.removeOwnerFromCollection(m.id); });
+        this.party.splice(0, this.party.length, ...survivors);
+        return dead;
+    },
+
     deckSys: null,
 
     // 區域制狀態

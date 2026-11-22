@@ -111,7 +111,7 @@ function discoverCases(enemyId) {
     const maxCt = Math.max(probe.maxCt || 0, 4);
     const found = new Map();
 
-    CombatSystem.setActiveHero(null);
+    CombatSystem.setActiveParty([]);
     // tag 空字串 = 第一輪（種子字串與舊版完全相同，既有案例的狀態不變）；第二輪只補「新發現」的招式
     const sweep = (sets, tag) => phases.forEach(phase => [false, true].forEach(brk => {
         sets.forEach((flags, fi) => {
@@ -143,7 +143,7 @@ function runCase(c, tier, variant = 'base') {
     const logs = [];
     const log = (m) => logs.push(String(m));
     const result = withSeed(`run|${key}`, () => {
-        CombatSystem.setActiveHero(null);
+        CombatSystem.setActiveParty([]);
         CombatSystem.setBattleLog(log);
         const attacker = buildAttacker(c.enemyId, tier, c.state);
         const allies = ['goblin', 'undead'].map(id => createEnemyInstance(id, tier));
@@ -154,7 +154,7 @@ function runCase(c, tier, variant = 'base') {
             Object.assign(hero, { gold: 10, bleedStacks: 0, armorHits: 0 });
             attacker.hp = Math.max(1, Math.ceil(attacker.maxHp / 3));
         }
-        CombatSystem.setActiveHero(hero);
+        CombatSystem.setActiveParty([hero]);
         CombatSystem.setActiveEnemies(enemies);
         let err = null;
         try {
@@ -264,13 +264,18 @@ export const DebugSystem = {
     startTestBattle(opts = {}) {
         if (!this._game) { console.error('⚠️ DebugSystem 尚未初始化'); return; }
 
-        const characterId = opts.characterId || 'hero';
+        const partyIds = (opts.party && opts.party.length > 0) ? opts.party : [opts.characterId || 'hero'];
+        const characterId = partyIds[0];
         const enemyIds = opts.enemies && opts.enemies.length > 0 ? opts.enemies : ['goblin'];
 
         const charData = getCharacterData(characterId);
         const charDeck = getCharacterDeck(characterId);
         if (!charData || !charDeck) {
             console.error(`⚠️ 找不到角色 id=${characterId}，可用角色:`, getAllCharacterIds());
+            return;
+        }
+        if (partyIds.some(id => !getCharacterData(id)) || new Set(partyIds).size !== partyIds.length) {
+            console.error('⚠️ party 內有不存在或重複的角色 id，可用角色:', getAllCharacterIds());
             return;
         }
 
@@ -289,7 +294,13 @@ export const DebugSystem = {
         if (opts.deckCapacity != null) hero.deckCapacity = opts.deckCapacity;
         if (opts.gold != null) hero.gold = opts.gold;
 
-        const deckSys = new DeckSystem(charDeck);
+        const deckSys = new DeckSystem(partyIds.flatMap(id => getCharacterDeck(id)));
+        const members = [hero, ...partyIds.slice(1).map(id => {
+            const d = getCharacterData(id);
+            const m = JSON.parse(JSON.stringify(d));
+            gameState._restoreFunctionFields(m, d);
+            return m;
+        })];
 
         const enemies = enemyIds
             .map(id => {
@@ -306,6 +317,7 @@ export const DebugSystem = {
 
         gameState.team = null;
         gameState.hero = hero;
+        gameState.setParty(members);
         gameState.deckSys = deckSys;
 
         // 🟢 修正：game.scene.start() 不會自動停掉其他場景，
@@ -319,12 +331,28 @@ export const DebugSystem = {
 
         this._game.scene.start('BattleScene', {
             hero,
+            party: members,
             deckSys,
             node: { type: 'BATTLE' },
             __debugOverride: { enemies }
         });
 
         console.log(`🧪 測試關卡啟動：角色[${characterId}] 敵人[${enemyIds.join(', ')}]`, hero);
+    },
+
+    // 🧪 讓指定位置的成員立刻倒下（測試死亡流程：卡片移出、隊長換手、戰後離隊、全滅）
+    killMember(index = 1) {
+        const m = gameState.party[index];
+        if (!m) { console.error('⚠️ 沒有這位成員，目前隊伍:', gameState.party.map(x => x.id)); return; }
+        m.hp = 0;
+        const scene = this._game.scene.getScene('BattleScene');
+        if (scene && scene.scene.isActive()) {
+            scene.checkBattleEnd();
+            scene.renderHandUI();
+            scene.updateUI();
+        } else {
+            CombatSystem.reapPartyDeaths();
+        }
     },
 
     // 🟢 新增：獲得指定卡片，用來測試新卡效果
@@ -462,7 +490,7 @@ export const DebugSystem = {
         MOVE_HANDLERS.__halt = (ctx) => { ctx.halt = true; seen.push({ halt: true }); };
 
         const prevParty = CombatSystem._activeParty;
-        CombatSystem.setActiveHero(hero);
+        CombatSystem.setActiveParty([hero]);
         const results = [];
         const check = (name, ok) => results.push({ 測試: name, 結果: ok ? '✅' : '❌' });
         const run = (intent, setup) => {
@@ -487,7 +515,7 @@ export const DebugSystem = {
             check('to=party (2 名存活成員)', (probeTo('party') || []).length === 2);
             CombatSystem.setActiveParty([]);
             check('to=party 全隊皆無：略過', probeTo('party') === null);
-            CombatSystem.setActiveHero(hero);   // 還原給後面的測試用
+            CombatSystem.setActiveParty([hero]);   // 還原給後面的測試用
 
             // 函式型欄位
             check('resolve 函式/常數', MoveRunner.resolve(() => 7, {}) === 7 && MoveRunner.resolve(5, {}) === 5);

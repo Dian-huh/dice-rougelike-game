@@ -104,6 +104,15 @@ export class DeckSystem {
         return card;
     }
 
+    // 戰後：成員永久離隊，其卡片自永久牌組移除（就地修改，避免其他地方持有的參照失效）
+    removeOwnerFromCollection(ownerId) {
+        let removed = 0;
+        for (let i = this.originalDeck.length - 1; i >= 0; i--) {
+            if (this.originalDeck[i].ownerId === ownerId) { this.originalDeck.splice(i, 1); removed++; }
+        }
+        return removed;
+    }
+
     // 查看用：把 originalDeck 依卡片名稱分組計數，供「查看牌組」面板使用
     getCollectionSummary() {
         const groups = [];

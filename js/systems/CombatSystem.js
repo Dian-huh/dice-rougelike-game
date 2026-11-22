@@ -9,24 +9,66 @@ export class CombatSystem {
 
     static setActiveParty(party) {
         this._activeParty = Array.isArray(party) ? party : [];
+        this._roster = [...this._activeParty];   // 開戰名單：團隊魔力上限以此計算，戰鬥中有人倒下也不重算
         this._actingMember = null;
+        this._activeTeam = null;
+        this._memberDeathHandler = null;
     }
 
-    // 過渡別名：_activeHero ＝ 隊伍第一人（S4 前移除）。舊的 setActiveHero(h) / _activeHero = h 仍可用
-    static get _activeHero() { return (this._activeParty && this._activeParty[0]) || null; }
-    static set _activeHero(h) { this.setActiveParty(h ? [h] : []); }
-    static setActiveHero(hero) { this._activeHero = hero; }
+    static setActiveTeam(team) { this._activeTeam = team || null; }
+    static getTeam() { return this._activeTeam || null; }
+    static setMemberDeathHandler(fn) { this._memberDeathHandler = fn; }
 
     static getParty() { return this._activeParty || []; }
     static getAliveParty() { return this.getParty().filter(m => m.hp > 0); }
     static isPartyMember(e) { return !!e && this.getParty().includes(e); }
 
-    // 目前「行動中」的成員：傷害歸屬（擊殺者、凍傷來源）用。
-    // S3 出牌時、S5 時間軸行動時會呼叫 setActingMember；未設定時等於 party[0]
+    // 隊長：第一位存活成員（全員倒下時退回 party[0]）。取代原本的 _activeHero 別名
+    static getLead() {
+        const p = this.getParty();
+        return p.find(m => m.hp > 0) || p[0] || null;
+    }
+
+    // 目前「行動中」的成員：傷害歸屬（擊殺者、凍傷來源）用；未設定時等於隊長
     static setActingMember(m) { this._actingMember = m || null; }
     static getActingMember() {
         const a = this._actingMember;
-        return (a && this.isPartyMember(a)) ? a : this._activeHero;
+        return (a && this.isPartyMember(a)) ? a : this.getLead();
+    }
+
+    // 團隊魔力上限：max + floor((總和 − max) / 2)；以開戰名單計算，倒下的成員仍然算在內
+    static computeTeamMaxMana(roster) {
+        const vals = (roster || []).map(m => this.getEffectiveMaxMana(m));
+        if (vals.length === 0) return 0;
+        const max = Math.max(...vals);
+        const sum = vals.reduce((a, b) => a + b, 0);
+        return max + Math.floor((sum - max) / 2);
+    }
+    static getTeamMaxMana() {
+        const team = this.getTeam();
+        return this.computeTeamMaxMana(this._roster) + (team ? (team.manaBonus || 0) : 0);
+    }
+    static refillTeamMana() {
+        const v = this.getTeamMaxMana();
+        const team = this.getTeam();
+        if (team) team.mana = v;
+        else { const lead = this.getLead(); if (lead) lead.mana = v; }
+    }
+
+    // 共用資源入帳：金幣歸全隊（沒有 team 時退回隊長，維持 compareMoves 的舊行為）
+    static _gainGold(amount) {
+        const holder = this.getTeam() || this.getLead();
+        if (holder) holder.gold = (holder.gold || 0) + amount;
+    }
+
+    // 掃描新倒下的成員並通知場景（冪等；復活後旗標會自動清除）
+    static reapPartyDeaths() {
+        this.getParty().forEach(m => {
+            if (m.hp > 0) { m._deathHandled = false; return; }
+            if (m._deathHandled) return;
+            m._deathHandled = true;
+            if (typeof this._memberDeathHandler === 'function') this._memberDeathHandler(m);
+        });
     }
 
     static setActiveEnemies(enemies) {
@@ -236,7 +278,7 @@ export class CombatSystem {
         // 🟢 先發制人(onFirstAttack)：整場只觸發一次；觸發後開啟「行動視窗」，
     // 同一次行動內，每隻敵人各自的第一擊都吃加成，行動結束後由呼叫端關閉視窗
     static _applyFirstStrikeBonus(target, rawDmg, logCallback) {
-        const hero = this._activeHero;
+        const hero = this.getLead();
         if (!hero || this.isPartyMember(target) || !(rawDmg > 0)) return rawDmg;
 
         const windowSet = hero._firstStrikeWindow;
@@ -401,6 +443,7 @@ export class CombatSystem {
             this.checkPhaseTransition(target, logCallback);
             if (wasAliveBefore && target.hp <= 0) {
                 this._handleEnemyDeath(target, attacker || this.getActingMember(), logCallback, enemies, { cause: 'DAMAGE' });
+                if (this.isPartyMember(target)) this.reapPartyDeaths();
             }
             this._applyHitProcs(target, attacker, logCallback);
             if (!opts.noProc) this._applyDamageProcs(target, attacker, enemies, logCallback);
@@ -541,7 +584,7 @@ export class CombatSystem {
         // 懸賞金
         if (target.bountyStacks && target.bountyStacks > 0) {
             const bountyGold = 50 * target.bountyStacks;
-            this._activeHero.gold = (this._activeHero.gold || 0) + bountyGold;
+            this._gainGold(bountyGold);
             safeLog(`🏆 ${target.name} 死亡，獲得懸賞金 ${bountyGold} 金幣！`);
         }
 
@@ -549,7 +592,7 @@ export class CombatSystem {
         if (target.stolenGold && target.stolenGold > 0) {
             const returned = Math.floor(target.stolenGold / 2);
             if (returned > 0) {
-                this._activeHero.gold = (this._activeHero.gold || 0) + returned;
+                this._gainGold(returned);
                 safeLog(`💰 ${target.name} 死亡，掉落了 ${returned} 金幣！`);
             }
         }
@@ -608,7 +651,7 @@ export class CombatSystem {
         pool.forEach(e => {
             if (e !== target && e.hp > 0) {
                 EffectEngine.runHook('onAllyDeath', e, {
-                    dead: target, killer, hero: this._activeHero, party: this.getAliveParty(),
+                    dead: target, killer, hero: this.getLead(), party: this.getAliveParty(),
                     enemies: pool, log: safeLog, combatSys: this
                 });
             }

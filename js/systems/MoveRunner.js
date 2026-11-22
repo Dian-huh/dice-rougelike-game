@@ -49,7 +49,7 @@ export class MoveRunner {
         const ctx = {
             cs, attacker, target, intent, enemies,
             log: safeLog,
-            hero: cs._activeHero || target,
+            hero: cs.getLead() || target,
             party: cs.getAliveParty(),
             targets: [], to: 'hero', halt: false
         };
