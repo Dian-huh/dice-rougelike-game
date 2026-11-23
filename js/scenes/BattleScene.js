@@ -99,6 +99,7 @@ export class BattleScene extends Phaser.Scene {
         this._sequenceActive = false;
         this._logAutoOpened = false;
         this._logSpeed = loadLogSpeed();
+        this._stepPaused = false;   // 逐段招式暫停中：鎖定出牌/主動技/暫停選單
 
         // UI 區塊
         this.heroText = this.add.text(L.heroPanel.x, L.heroPanel.y, '', { fontSize: px(14), fill: '#4efa7b', lineSpacing: S(4) });
@@ -155,7 +156,7 @@ export class BattleScene extends Phaser.Scene {
 
     openPauseMenu() {
         if (PauseMenu.isOpen(this)) { PauseMenu.close(this); return; }
-        if (this.isPickingTarget || this.rerollPromptContainer) return;
+        if (this.isPickingTarget || this.rerollPromptContainer|| this._stepPaused) return;
 
         PauseMenu.open(this, [
             { label: '[ 📖 教學 ]', onClick: () => this.openTutorial() },
@@ -811,7 +812,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     toggleSkillPicker() {
-        if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
+        if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
 
         // 第一步：检查是否可以使用主动技能
         const checkResult = BattleFlowSystem.canUseActiveSkill(this.hero);
@@ -909,7 +910,7 @@ export class BattleScene extends Phaser.Scene {
             fontSize: px(12), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(4) }
         }).setInteractive({ useHandCursor: true })
         .on('pointerdown', () => {
-            if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
+            if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
             BattleFlowSystem.consumeSpeedReroll(this.hero);
             const lead = CombatSystem.getLead();
             lead.speedRoll = Phaser.Math.Between(1, 6);
@@ -1026,7 +1027,7 @@ export class BattleScene extends Phaser.Scene {
     // ============================================================
 
     playCard(index) {
-        if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
+        if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
         this._sequenceActive = false;
 
         const card = this.deckSys.hand[index];
@@ -1120,7 +1121,19 @@ export class BattleScene extends Phaser.Scene {
                     this._runAttackStep(resumeFn(payload), resumeFn, onDone);
                 });
             });
-       } else if (step.type === 'ACTION_UPDATE') {
+        } else if (step.type === 'WAIT_DELAY') {
+            this._stepPaused = true;
+            PauseMenu.close(this);
+            this.whenLogIdle(() => {
+                this._uiDirty = true;
+                this._flushUI();   // 這一段的血量在此刷新
+                this.time.delayedCall(step.ms, () => {
+                    this._stepPaused = false;
+                    this._beginSequence();
+                    this._runAttackStep(resumeFn(), resumeFn, onDone);
+                });
+            });    
+        } else if (step.type === 'ACTION_UPDATE') {
             CombatSystem.reapPartyDeaths();
             this.updateUI();
             this._runAttackStep(resumeFn(), resumeFn, onDone);

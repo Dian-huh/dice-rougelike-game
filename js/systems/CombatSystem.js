@@ -219,6 +219,11 @@ export class CombatSystem {
 
     // 🟢 通用敵人意圖解析器 (資料驅動核心)
     static executeEnemyIntent(attacker, intent, target, logCallback, enemies) {
+        const it = this.executeEnemyIntentSteps(attacker, intent, target, logCallback, enemies, false);
+        while (!it.next().done) { /* 同步版：略過暫停點 */ }
+    }
+
+    static *executeEnemyIntentSteps(attacker, intent, target, logCallback, enemies, pausable = false) {
         const safeLog = typeof logCallback === 'function' ? logCallback : console.log;
         if (!intent) return;
 
@@ -244,7 +249,8 @@ export class CombatSystem {
 
         // 🟢 MoveRunner 分流：有 effects / run 宣告的招式走通用執行器，其餘維持下方舊 if 鏈
         if (Array.isArray(intent.effects) || typeof intent.run === 'function') {
-            return MoveRunner.execute(this, attacker, target, intent, safeLog, enemies);
+            yield* MoveRunner.executeSteps(this, attacker, target, intent, safeLog, enemies, pausable);
+            return;
         }
 
         // 所有招式都應已宣告 effects/run，或在上方有專屬分支；走到這裡代表有招式漏掛

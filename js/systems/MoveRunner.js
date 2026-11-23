@@ -10,6 +10,7 @@
 //   ctx.halt = true：handler 可要求中止後續 effects（自爆、逃亡用）
 //   handler.defaultTo：該 handler 未指定 to 時的預設目標（例如 selfBuff 可設 'self'）
 // Step 2 才會往這裡填 damage / status / heal ...
+export const STEPWISE_DELAY_MS = 300;
 export const MOVE_HANDLERS = {};
 
 export class MoveRunner {
@@ -44,14 +45,22 @@ export class MoveRunner {
         }
     }
 
+    // 同步版：整段跑完，暫停點直接略過（DEBUG、compareMoves、舊流程用）
     static execute(cs, attacker, target, intent, log, enemies) {
+        const it = this.executeSteps(cs, attacker, target, intent, log, enemies, false);
+        while (!it.next().done) { /* 暫停點略過 */ }
+    }
+
+    // 可暫停版（generator）：handler 可回傳 generator，yield { type:'PAUSE', ms } 把控制權交回流程
+    static *executeSteps(cs, attacker, target, intent, log, enemies, pausable = false) {
         const safeLog = typeof log === 'function' ? log : console.log;
         const ctx = {
             cs, attacker, target, intent, enemies,
             log: safeLog,
             hero: cs.getLead() || target,
             party: cs.getAliveParty(),
-            targets: [], to: 'hero', halt: false
+            targets: [], to: 'hero', halt: false,
+            stepwise: pausable && !!intent.stepwise
         };
 
         // capture：出手當下把狀態存進 ctx（例如 { spent: c => c.attacker.ct }），供後續函式型欄位讀取
@@ -95,7 +104,8 @@ export class MoveRunner {
 
             ctx.to = to;
             ctx.targets = this.resolveTargets(to, ctx);
-            handler(ctx, intent);
+            const r = handler(ctx, intent);
+            if (r && typeof r.next === 'function') yield* r;
         }
 
         // 保底：所有 effects 之後執行；只寫 run 的招式 effects 可省略

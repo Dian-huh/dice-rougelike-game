@@ -284,6 +284,7 @@ function runBattleCase(c) {
                         if (step.type === 'NEED_TARGET') step = AttackFlowSystem.resume(ctx, { target: step.candidates[0] });
                         else if (step.type === 'NEED_REROLL_CONFIRM') step = AttackFlowSystem.resume(ctx, { reroll: false });
                         else if (step.type === 'ACTION_UPDATE') { CombatSystem.reapPartyDeaths(); step = AttackFlowSystem.resume(ctx); }
+                        else if (step.type === 'WAIT_DELAY') step = AttackFlowSystem.resume(ctx);
                         else throw new Error(`未知的 step 類型: ${step.type}`);
                     }
                     CombatSystem.reapPartyDeaths();
@@ -338,6 +339,7 @@ function diffBattle(a, b) {
 
 
 export const DebugSystem = {
+    forceStepwise: false,
     _game: null,
     init(game) { this._game = game; },
 

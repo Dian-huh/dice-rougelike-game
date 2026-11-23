@@ -25,7 +25,7 @@ export const AttackFlowSystem = {
     },
 
     begin(ctx) {
-        ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0 };
+        ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0, enemyRun: null };
         return this._nextActor(ctx);
     },
 
@@ -46,7 +46,8 @@ export const AttackFlowSystem = {
             if (entry.who.hp <= 0) continue;   // 輪到前已死亡（含同速被先打死）：跳過
 
             if (entry.kind === 'enemy') {
-                this._executeEnemyAction(ctx, entry.who);
+                const step = this._executeEnemyAction(ctx, entry.who);
+                if (step) return step;
                 continue;
             }
 
@@ -69,6 +70,7 @@ export const AttackFlowSystem = {
         if (flow.stage === 'WAIT_SOLO_TARGET' || flow.stage === 'WAIT_SOLO_REROLL') {
             return this._handleEmbeddedSoloResult(ctx, this.resumeSolo(ctx, payload));
         }
+        if (flow.stage === 'WAIT_ENEMY_STEP') return this._advanceEnemyRun(ctx) || this._nextActor(ctx);
         if (flow.stage === 'WAIT_UPDATE') return this._startAction(ctx);
         return { type: 'DONE' };
     },
@@ -428,14 +430,35 @@ export const AttackFlowSystem = {
         this._executePlayerDiceActionCore(ctx, dice, targetEnemy, ctx._flow, savedFlyingState);
     },
 
-    // 敵人行動：目標暫取隊長（S7 起改為預告時鎖定的對象）
+    // 回傳 null＝已執行完；回傳 step＝招式在中途暫停，等待 resume
     _executeEnemyAction(ctx, enemy) {
-        if (!enemy || enemy.hp <= 0) return;
+        if (!enemy || enemy.hp <= 0) return null;
         const target = CombatSystem.getLead();
-        if (!target || target.hp <= 0) return;
+        if (!target || target.hp <= 0) return null;
         CombatSystem.setActingMember(null);
-        const intent = CombatSystem.resolveEnemyIntent(enemy);
+        let intent = CombatSystem.resolveEnemyIntent(enemy);
+        const forced = typeof window !== 'undefined' && !!(window.DEBUG && window.DEBUG.forceStepwise);
+        if (intent && (intent.stepwise || forced)) {
+            // 注意：此路徑直接走 executeEnemyIntentSteps，繞過 enemy.executeAction（目前沒有敵人覆寫它）
+            if (!intent.stepwise) intent = { ...intent, stepwise: true };
+            ctx._flow.enemyRun = CombatSystem.executeEnemyIntentSteps(
+                enemy, intent, target, (m) => ctx.log(m, 'enemy'), ctx.enemies, true);
+            return this._advanceEnemyRun(ctx);
+        }
         enemy.executeAction(enemy, intent, target, CombatSystem, (m) => ctx.log(m, 'enemy'), ctx.enemies);
         CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+        return null;
+    },
+
+    _advanceEnemyRun(ctx) {
+        const flow = ctx._flow;
+        const r = flow.enemyRun.next();
+        if (!r.done) {
+            flow.stage = 'WAIT_ENEMY_STEP';
+            return { type: 'WAIT_DELAY', ms: (r.value && r.value.ms) || 0 };
+        }
+        flow.enemyRun = null;
+        CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+        return null;
     }
 };

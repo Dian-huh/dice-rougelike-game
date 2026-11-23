@@ -1,7 +1,7 @@
 // js/systems/moveHandlers.js
 // 往 MOVE_HANDLERS 註冊基本 handlers。由 CombatSystem import 以觸發註冊（避免與 MoveRunner 循環依賴）。
 // 文字覆寫：intent[`${effect}Msg`]（字串或 (ctx)=>字串）；'' = 不輸出；未定義 = 用預設
-import { MOVE_HANDLERS, MoveRunner } from './MoveRunner.js';
+import { MOVE_HANDLERS, MoveRunner, STEPWISE_DELAY_MS } from './MoveRunner.js';
 import { EffectEngine } from './EffectEngine.js';
 
 const R = (v, ctx) => MoveRunner.resolve(v, ctx);
@@ -84,12 +84,13 @@ function applyStatusEntry(ctx, t, entry) {
 
 // 通用攻擊型招式：逐字搬自 executeEnemyIntent 的「2. 攻擊型招式 / 3. 狀態附加」
 // consumeCt 與 bossHeal 由 runner 統一處理，這裡不碰
-MOVE_HANDLERS.attack = (ctx, intent) => {
+MOVE_HANDLERS.attack = function* (ctx, intent) {
     const { cs, attacker, target, log, enemies } = ctx;
     const hitCount = R(intent.hits, ctx) || 1;
 
     for (let i = 0; i < hitCount; i++) {
         if (target.hp <= 0) break;
+        if (i > 0 && ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
 
         let baseDmg = (R(intent.value, ctx) || attacker.atk || 0) + EffectEngine.getLiveStatBonus(attacker, 'atk');
         if (attacker.nextDamageBonus) {
