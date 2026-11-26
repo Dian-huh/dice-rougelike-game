@@ -221,12 +221,13 @@ export const FOREST_ENEMIES = {
                 {
                     id: 'ROAR',
                     type: 'SPECIAL',
+                    scope:'ALL',
                     desc: '📢 怒吼 (我方全體攻擊力+2、暴擊機率+10%，給予敵方全體威壓1回合)',
                     effects: ['selfBuff', 'status'],
                     selfBuffTo: 'allies',
                     selfBuff: { atk: 2, critChance: 0.1 },
                     selfBuffMsg: (c) => `📢 ${c.attacker.name} 發動【怒吼】！我方全體攻擊力+2，暴擊機率+10%！`,
-                    statusTo: 'hero',
+                    statusTo: 'party',
                     status: [{ type: 'pressure', turns: 1 }],
                     statusMsg: (c) => `😱 ${c.target.name} 受到威懾，陷入【威壓】(1回合)！`
                 },
@@ -248,10 +249,11 @@ export const FOREST_ENEMIES = {
                             }
                             c.cs.applyDamageToTarget(c.target, strikeDmg, c.log, c.enemies, c.attacker);
                         }
-                        if (c.target.hp > 0) {
+                        const survivors = c.cs.getAliveParty();
+                        if (survivors.length > 0) {
                             c.log(`💥 凝聚狂暴力量，發動終結全體爆擊！`);
                             const critDmg = critDamage(c);
-                            c.cs.applyDamageToTarget(c.target, critDmg, c.log, c.enemies, c.attacker);
+                            survivors.forEach(m => c.cs.applyDamageToTarget(m, critDmg, c.log, c.enemies, c.attacker));
                         }
                     }
                 }
@@ -349,8 +351,8 @@ export const FOREST_ENEMIES = {
                         }
                         if (c.target.hp > 0) {
                             if (Math.random() < 0.5) {
-                                c.target.bleedStacks = (c.target.bleedStacks || 0) + 5;
-                                c.log(`🩸 飛刀造成嚴重割傷，${c.target.name} 附加 5 層【流血】！`);
+                                c.target.bleedStacks = (c.target.bleedStacks || 0) + 3;
+                                c.log(`🩸 飛刀造成嚴重割傷，${c.target.name} 附加 3 層【流血】！`);
                             } else {
                                 c.target.poisonTurns = Math.max(c.target.poisonTurns || 0, 5);
                                 c.log(`🤢 飛刀淬有猛毒，${c.target.name} 陷入【劇毒】(5回合)！`);

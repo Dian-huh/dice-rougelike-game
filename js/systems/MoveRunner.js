@@ -19,6 +19,18 @@ export class MoveRunner {
         return typeof v === 'function' ? v(ctx) : v;
     }
 
+    // 這個招式是否有「對玩家方」的效果（決定要不要鎖定目標）。intent.lockTarget 可明確覆寫
+    static targetsHero(intent) {
+        if (!intent) return false;
+        if (intent.lockTarget !== undefined) return !!intent.lockTarget;
+        const effectHit = (intent.effects || []).some(name => {
+            const h = MOVE_HANDLERS[name];
+            const to = intent[`${name}To`] || intent.to || (h && h.defaultTo) || 'hero';
+            return to === 'hero';
+        });
+        return effectHit || typeof intent.run === 'function';
+    }
+
     // to：'hero'(預設) / 'self' / 'allies'(含自己) / 'otherAllies' / 'randomAlly'(其他友軍) / 'lowestAlly'/ 'party'
     static resolveTargets(to, ctx) {
         const { cs, attacker, target, enemies } = ctx;

@@ -786,4 +786,24 @@ export const DebugSystem = {
         return { party: gameState.party, team: gameState.team, owners };
     },
 
+    // 🧪 強制指定敵人當前招式（多人全體招式驗證用）
+    // DEBUG.setIntent(0, 'HEAT_WAVE', { ct: 4 })；opts 會先套用到敵人身上，讓條件成立
+    setIntent(enemyIndex, intentId, opts = {}) {
+        const scene = this._game && this._game.scene.getScene('BattleScene');
+        const enemy = scene && scene.enemies && scene.enemies[enemyIndex];
+        if (!enemy) { console.error('⚠️ 找不到敵人，請先 DEBUG.startTestBattle(...)'); return; }
+        Object.assign(enemy, opts);
+        for (let i = 0; i < 500; i++) {
+            const it = enemy.getIntent(0, enemy.speedDice, enemy);
+            if (it && it.id === intentId) {
+                enemy.currentIntent = it;
+                CombatSystem.lockIntentTarget(enemy);
+                scene.updateUI();
+                console.log(`🧪 已設定 ${enemy.name} 的招式：${it.desc}`);
+                return it;
+            }
+        }
+        console.error(`⚠️ ${enemy.id} 在目前狀態下抽不到 ${intentId}，請用 opts 調整 ct / flags`);
+    },
+
 };

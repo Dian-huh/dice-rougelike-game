@@ -29,6 +29,7 @@ export class TurnSystem {
             enemy.speedDice = Phaser.Math.Between(1, enemy.speedDiceSides || 6) + CombatSystem.getEffectiveEnemySpeedBonus(enemy);
             enemy.currentIntent = enemy.getIntent(turnCount, enemy.speedDice, enemy);
             enemy.currentIntent = CombatSystem.applyStunOverride(enemy, enemy.currentIntent);
+            CombatSystem.lockIntentTarget(enemy);
             enemy._intentLockedInBreak = enemy.isBreak;
         });
         const fused = CombatSystem.tryFusion(enemies, (m) => log(m, 'system'));
@@ -36,6 +37,7 @@ export class TurnSystem {
             fused.speedDice = Phaser.Math.Between(1, fused.speedDiceSides || 6) + CombatSystem.getEffectiveEnemySpeedBonus(fused);
             fused.currentIntent = fused.getIntent(turnCount, fused.speedDice, fused);
             fused.currentIntent = CombatSystem.applyStunOverride(fused, fused.currentIntent);
+            CombatSystem.lockIntentTarget(fused);
             fused._intentLockedInBreak = fused.isBreak;
         }
         members.forEach(m => { m.speedRoll = Phaser.Math.Between(1, 6); });

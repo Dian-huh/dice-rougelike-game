@@ -19,11 +19,12 @@ const BG = {
     danceFlower: () => ({ id: 'DANCE_FLOWER', type: 'ATTACK', value: 2, hits: 4, canCrit: true, consumeCt: 2, bossHeal: true, effects: ['attack'], desc: '🌸 舞花 (造成4次2點傷害)' }),
     groundSlam: (maxCt) => ({
         id: 'GROUND_SLAM', type: 'SPECIAL', consumeCt: maxCt, bossHeal: true,
+        scope: 'ALL',
         desc: '💥 裂地擊 (消耗全部CT，全體暈眩+7點傷害，自己+7格擋)',
         effects: ['status', 'damage', 'block'],
         openMsg: (c) => `💥 ${c.attacker.name} 發動【裂地擊】！`,
-        status: [{ type: 'stun', turns: 2, msg: '' }],
-        damage: 7,
+        status: [{ type: 'stun', turns: 2, msg: '' }], statusTo: 'party',
+        damage: 7, damageTo: 'party',
         block: 7, blockTo: 'self',
         blockMsg: (c) => `🛡️ ${c.attacker.name} 獲得 7 點格擋！`
     }),
@@ -45,6 +46,7 @@ const BG = {
         openMsg: (c) => `⚡ ${c.attacker.name} 發動【憾地洛雷】！`,
         setFlag: { isFlying: false, lockedBeforeGroundThunder: false },
         status: [{ type: 'stun', turns: 2, msg: '' }, { type: 'bleed', stacks: 2, msg: '' }, { type: 'shock', stacks: 2 }],
+        statusTo: 'party',
         damage: 10
     }),
     lightningSpear: () => ({
@@ -311,13 +313,13 @@ export const BOUNDARY_ENEMIES = {
             if (this.pendingLightningRecall) {
                 this.pendingLightningRecall = false;
                 return {
-                    id: 'LIGHTNING_RECALL', type: 'SPECIAL', bossHeal: true,
+                    id: 'LIGHTNING_RECALL', type: 'SPECIAL', bossHeal: true, lockTarget: false,
                     desc: '⚡ 回收雷槍 (自身CT+2，給予雷槍印記目標5點傷害與2層電擊，自身下次傷害+4)',
                     run: (c) => {
                         c.log(`⚡ ${c.attacker.name} 發動【回收雷槍】！`);
                         c.attacker.ct = Math.min(c.attacker.maxCt, (c.attacker.ct || 0) + 2);
                         c.log(`⚡ ${c.attacker.name} CT +2 (現為 ${c.attacker.ct}/${c.attacker.maxCt})！`);
-                        const targets = [c.target, ...(c.enemies || [])].filter(t => t && t.hp > 0 && t.thunderSpearMark);
+                        const targets = [...c.cs.getAliveParty(), ...(c.enemies || [])].filter(t => t && t.hp > 0 && t.thunderSpearMark);
                         targets.forEach(t => {
                             c.cs.applyDamageToTarget(t, 5, c.log, c.enemies, c.attacker);
                             if (t.hp > 0) {

@@ -705,19 +705,21 @@ export class CombatSystem {
         const intent = enemy.currentIntent;
         if (!intent || !intent.desc) return '無';
         const mul = enemy.dmgMul || 1;
-        if (mul <= 1) return intent.desc;
-        return intent.desc.replace(
+        const base = mul <= 1 ? intent.desc : intent.desc.replace(
             /(\d+)(\s*點(?:真實|普攻)?傷害)/g,
             (m, n, tail) => `${Math.round(Number(n) * mul)}${tail}`
         );
+        return base + this.getIntentTargetLabel(intent);
     }
 
     // 🟢 中途被打進Break時，作廢原本鎖定的非一般意圖，改成當下的一般行動
     // Break分支邏輯不依賴 turnCount/speedDice，帶入安全值 0 即可正確走到 generalPool
     static resolveEnemyIntent(enemy, force = false) {
         if ((force || (enemy.isBreak && !enemy._intentLockedInBreak)) && typeof enemy.getIntent === 'function') {
+            const prevTargetId = enemy.currentIntent && enemy.currentIntent.targetId;
             enemy.currentIntent = enemy.getIntent(0, enemy.speedDice, enemy);
             enemy.currentIntent = this.applyStunOverride(enemy, enemy.currentIntent);
+            this.lockIntentTarget(enemy, prevTargetId);
             if (enemy.isBreak) enemy._intentLockedInBreak = true;
         }
         return enemy.currentIntent;
@@ -858,6 +860,50 @@ export class CombatSystem {
 
     static getEffectiveEnemySpeedBonus(enemy) {
         return (enemy.speedBonus || 0) + EffectEngine.getLiveStatBonus(enemy, 'speed');
+    }
+
+        // ---- S7：敵人單體招式的目標鎖定 ----
+    // 嘲諷優先；其次沿用 preferId（重新解析意圖時保留原鎖定）；否則隨機存活成員
+    // 只有 1 名存活成員時不擲隨機，維持單人基準
+    static pickEnemyTarget(preferId = null) {
+        const alive = this.getAliveParty();
+        if (alive.length === 0) return null;
+        const taunter = alive.find(m => EffectEngine.getEntry(m, 'taunt'));
+        if (taunter) return taunter;
+        if (alive.length === 1) return alive[0];
+        const preferred = preferId && alive.find(m => m.id === preferId);
+        if (preferred) return preferred;
+        return alive[Math.floor(Math.random() * alive.length)];
+    }
+
+    // 預告階段鎖定：寫入 intent.targetId。全體招式（scope:'ALL'）與無對玩家效果的招式不鎖定
+    static lockIntentTarget(enemy, preferId = null) {
+        const intent = enemy.currentIntent;
+        if (!intent || intent.scope === 'ALL' || !MoveRunner.targetsHero(intent)) return;
+        const t = this.pickEnemyTarget(preferId);
+        intent.targetId = t ? t.id : null;
+    }
+
+    // 行動時取得實際目標：鎖定者存活→他；已倒下→隨機存活成員並在戰報註明；全體/無鎖定→隊長（代表）
+    static resolveIntentTarget(intent, log) {
+        const alive = this.getAliveParty();
+        if (alive.length === 0) return null;
+        if (!intent || !intent.targetId) return this.getLead();
+        const locked = alive.find(m => m.id === intent.targetId);
+        if (locked) return locked;
+        const t = this.pickEnemyTarget();
+        const lost = this.getParty().find(m => m.id === intent.targetId);
+        if (typeof log === 'function') log(`🎯 原鎖定的 ${lost ? lost.name : '目標'} 已倒下，改攻擊 ${t.name}！`);
+        intent.targetId = t.id;
+        return t;
+    }
+
+    static getIntentTargetLabel(intent) {
+        if (this.getParty().length <= 1) return '';
+        if (intent.scope === 'ALL') return ' → 全隊';
+        if (!intent.targetId) return '';
+        const m = this.getAliveParty().find(x => x.id === intent.targetId);
+        return m ? ` → ${m.name}` : ' → 隨機存活隊員';
     }
     
     static getTauntTarget(aliveEnemies) {

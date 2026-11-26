@@ -433,10 +433,10 @@ export const AttackFlowSystem = {
     // 回傳 null＝已執行完；回傳 step＝招式在中途暫停，等待 resume
     _executeEnemyAction(ctx, enemy) {
         if (!enemy || enemy.hp <= 0) return null;
-        const target = CombatSystem.getLead();
-        if (!target || target.hp <= 0) return null;
         CombatSystem.setActingMember(null);
         let intent = CombatSystem.resolveEnemyIntent(enemy);
+        const target = CombatSystem.resolveIntentTarget(intent, (m) => ctx.log(m, 'enemy'));
+        if (!target) return null;
         const forced = typeof window !== 'undefined' && !!(window.DEBUG && window.DEBUG.forceStepwise);
         if (intent && (intent.stepwise || forced)) {
             // 注意：此路徑直接走 executeEnemyIntentSteps，繞過 enemy.executeAction（目前沒有敵人覆寫它）

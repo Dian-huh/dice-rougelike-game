@@ -122,16 +122,22 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
 };
 
 // 單純傷害（舊 SPECIAL 招式寫法）：只呼叫 applyDamageToTarget，不加爆擊/即時加成
-// damage 可為數字、函式、或陣列（陣列＝依序多次獨立打擊，例如 [爆擊傷害, 1]）；hits 為每次打擊的重複次數
-// 可用 ctx.dmg 在 damageMsg 取得第一段傷害；damageOpts 原樣傳給 applyDamageToTarget 第 6 參數
+// damage 可為數字、函式、或陣列（陣列＝依序多次獨立打擊）；hits 為每次打擊的重複次數
+// intent.damagePerTarget = true：每個目標各自重新計算傷害（函式內用 ctx.cur 取得當前目標）
 MOVE_HANDLERS.damage = (ctx, intent) => {
-    const raw = R(intent.damage !== undefined ? intent.damage : intent.value, ctx);
-    const strikes = (Array.isArray(raw) ? raw : [raw]).map(v => R(v, ctx));
+    const perTarget = !!intent.damagePerTarget;
+    const resolveStrikes = (t) => {
+        if (t) ctx.cur = t;
+        const raw = R(intent.damage !== undefined ? intent.damage : intent.value, ctx);
+        return (Array.isArray(raw) ? raw : [raw]).map(v => R(v, ctx));
+    };
+    const shared = perTarget ? null : resolveStrikes();
     const hits = R(intent.hits, ctx) || 1;
     const opts = R(intent.damageOpts, ctx) || {};
-    ctx.dmg = strikes[0];
+    ctx.dmg = (shared || resolveStrikes(ctx.targets[0]))[0];
     say(ctx, 'damage');
     ctx.targets.forEach(t => {
+        const strikes = shared || resolveStrikes(t);
         strikes.forEach(dmg => {
             for (let i = 0; i < hits; i++) {
                 if (t.hp <= 0) break;

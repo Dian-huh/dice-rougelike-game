@@ -1,6 +1,6 @@
 import { BASE_ENEMY } from './baseEnemy.js';
 import { CombatSystem } from '../../systems/CombatSystem.js';
-import { BOSS_CHARGE, critDamage } from './sharedMoves.js';
+import { BOSS_CHARGE, critDamage, whoLabel } from './sharedMoves.js';
 import { EffectEngine } from '../../systems/EffectEngine.js';
 
 const FLAME_GLASS_DATA = Object.assign(Object.create(BASE_ENEMY), {
@@ -21,18 +21,17 @@ const FLAME_GLASS_DATA = Object.assign(Object.create(BASE_ENEMY), {
         if (this.isBreak) return doubleAttack;
 
         const heatWave = {
-            id: 'HEAT_WAVE', type: 'SPECIAL', bossSpecial: true, consumeCt: this.ct,
+            id: 'HEAT_WAVE', type: 'SPECIAL', bossSpecial: true, consumeCt: this.ct, scope: 'ALL',
             desc: `🌡️ 膨冷熱波 (消耗全部CT，全體爆擊傷害並給予灼燒 ${2 + this.ct} 層與凍傷 ${2 + this.ct}T)`,
             effects: ['ct', 'damage', 'effect'],
             capture: { spent: (c) => c.attacker.ct },          // 以「執行當下」的 CT 結算，不是預告時的數字
             ct: (c) => -c.spent,
             ctMsg: (c) => `🌡️ ${c.attacker.name} 發動【膨冷熱波】！消耗 ${c.spent} 點 CT！`,
-            damage: critDamage,
-            effectTo: 'hero',
+            damage: critDamage, damageTo: 'party',
+            effectTo: 'party',
             effect: [{ id: 'debuff_burn', n: (c) => 2 + c.spent, mode: 'add' },
                      { id: 'debuff_frostbite', n: (c) => 2 + c.spent, mode: 'extend' }],
-            effectWhen: (c) => c.target.hp > 0,
-            effectMsg: (c) => `🌡️ ${c.target.name} 獲得 ${2 + c.spent} 層【灼燒】與 ${2 + c.spent} 回合【凍傷】！`
+            effectMsg: (c) => `🌡️ ${whoLabel(c)} 獲得 ${2 + c.spent} 層【灼燒】與 ${2 + c.spent} 回合【凍傷】！`
         };
 
         // 蓄力後：必定發動膨冷熱波（CT 被戰意喪失壓到 0 時退回一般行動，旗標保留）
@@ -179,18 +178,21 @@ export const BANDIT_ENEMIES = {
             // 蓄力後的下一回合：必定發動蓄力外的隨機特殊行動
             if (this.forceSpecialNext) {
                 return Phaser.Utils.Array.GetRandom([
-                    { id: 'ANNIHILATE_FIST', type: 'SPECIAL', bossSpecial: true, desc: '🔥 湮滅焰拳 (全體爆擊傷害，若目標有灼燒效果變為2倍爆擊傷害，敵方灼燒增加2層)',
+                    { id: 'ANNIHILATE_FIST', scope:'ALL', type: 'SPECIAL', bossSpecial: true, desc: '🔥 湮滅焰拳 (全體爆擊傷害，若目標有灼燒效果變為2倍爆擊傷害，敵方灼燒增加2層)',
                       effects: ['damage', 'effect'],
                       // 灼燒判定在傷害之前（openMsg 先執行），延長灼燒沿用同一個判定結果
                       openMsg: (c) => {
-                          c.hadBurn = !!EffectEngine.getEntry(c.target, 'debuff_burn');
-                          return `🔥 ${c.attacker.name} 發動【湮滅焰拳】！${c.hadBurn ? '目標灼燒中，傷害變為2倍！' : ''}`;
+                          const party = c.cs.getAliveParty();
+                          const burning = party.filter(m => EffectEngine.getEntry(m, 'debuff_burn'));
+                          const tail = burning.length === 0 ? ''
+                              : (party.length > 1 ? `${burning.map(m => m.name).join('、')} 灼燒中，傷害變為2倍！` : '目標灼燒中，傷害變為2倍！');
+                          return `🔥 ${c.attacker.name} 發動【湮滅焰拳】！${tail}`;
                       },
-                      damage: (c) => c.hadBurn ? critDamage(c) * 2 : critDamage(c),
-                      effectTo: 'hero',
+                      damageTo: 'party', damagePerTarget: true,
+                      damage: (c) => EffectEngine.getEntry(c.cur, 'debuff_burn') ? critDamage(c) * 2 : critDamage(c),
+                      effectTo: 'party',
                       effect: [{ id: 'debuff_burn', n: 2, mode: 'add' }],
-                      effectWhen: (c) => c.target.hp > 0,
-                      effectMsg: (c) => `🔥 ${c.target.name} 的【灼燒】增加 2 層！` 
+                      effectMsg: (c) => `🔥 ${whoLabel(c)} 的【灼燒】增加 2 層！`
                     },
                     { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
                         run: (c) => {

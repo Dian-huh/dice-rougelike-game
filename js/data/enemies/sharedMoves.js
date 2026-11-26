@@ -25,3 +25,8 @@ export const summonMove = (ids, consumeCt, desc) => ({
 export const allyMsg = (okMsg) => (c) => c.targets.length === 0
     ? `🔮 ${c.attacker.name} 發動【${c.intent.desc}】，但沒有其他友軍在場，效果落空`
     : okMsg(c);
+
+// 戰報用：作用對象有多人時顯示「我方全體」，單人維持原本的角色名稱
+export const whoLabel = (c) => (c.targets && c.targets.length > 1)
+    ? '我方全體'
+    : ((c.targets && c.targets[0]) || c.target).name;
