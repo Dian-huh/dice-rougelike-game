@@ -25,11 +25,11 @@ export const HERO_CARD_DEFS = [
             log(`🔱 效果發動：敵方附加 1 層聖痕 (現為 ${hero.stigma} 層)`);
         }
     },
-    { 
-        id: 'YS_04', name: '光芒治癒', cost: 1, desc: '回復 3 基礎血量',theme: '主教',
-        scope: 'SELF', tags: [],
-        onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            combatSys.applyHealToHero(hero, 3, log);
+    {
+        id: 'YS_04', name: '光芒治癒', cost: 1, desc: '指定一名隊友回復 3 基礎血量', theme: '主教',
+        scope: 'ALLY_SINGLE', tags: [],
+        onPlay: (hero, target, combatSys, deckSys, log, scene) => {
+            combatSys.applyHealTo(target || hero, 3, log, hero);
         }
     },
     { 
@@ -40,12 +40,13 @@ export const HERO_CARD_DEFS = [
             log(`⚔️ 效果發動：下一次攻擊骰的行動將會連續【執行 2 次】！`);
         }
     },
-    { 
-        id: 'YS_06', name: '堅定防禦', cost: 1, desc: '獲得 3 點格擋',theme: '戰技',
-        scope: 'SELF', tags: [],
-        onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            hero.block += 3;
-            log(`🛡️ 效果發動：獲得 3 點格擋 (現為 ${hero.block})`);
+    {
+        id: 'YS_06', name: '堅定防禦', cost: 1, desc: '指定一名隊友獲得 3 點格擋', theme: '戰技',
+        scope: 'ALLY_SINGLE', tags: [],
+        onPlay: (hero, target, combatSys, deckSys, log, scene) => {
+            const t = target || hero;   // 贗品複製等沒帶目標的情況退回持有者
+            t.block += 3;
+            log(`🛡️ 效果發動：${t.name} 獲得 3 點格擋 (現為 ${t.block})`);
         }
     }
 ];

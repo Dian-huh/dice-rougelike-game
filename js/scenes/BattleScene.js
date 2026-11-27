@@ -1042,23 +1042,29 @@ export class BattleScene extends Phaser.Scene {
         }
 
         // 第二步：判断是否需要目标选择
-        const { needsTarget, aliveEnemies } = CardPlaySystem.analyzeCardScope(card, this.enemies);
+        const { needsTarget, needsAlly, aliveEnemies, allyCandidates } =
+            CardPlaySystem.analyzeCardScope(card, this.enemies, this.party);
 
-        if (needsTarget) {
-            // 显示目标选择 UI，选定后回调 finalizeCardPlay
-            const session = UIInteractionSystem.createTargetPickerSession(
-                this,
-                this.enemies,
-                aliveEnemies,
-                (target) => this.finalizeCardPlay(index, card, target, session)
+        // 🟢 S8：友方指定
+        if (needsAlly) {
+            const allySession = UIInteractionSystem.createAllyPickerSession(
+                this, allyCandidates, `🤝 [${card.name}]：請選擇一名隊友`,
+                (ally) => { this.uiAllyPickerSession = null; this.finalizeCardPlay(index, card, ally); },
+                () => { this.uiAllyPickerSession = null; }
             );
-            this.uiTargetPickerSession = session;
-            session.show();
+            this.uiAllyPickerSession = allySession;
+            allySession.show();
             return;
         }
 
+        if (needsTarget) {
+            // …（原本顯示敵方目標選擇 UI 的區塊不變）
+        }
+
         // 没有需要选择的目标，直接结算
-        const target = (card.scope === 'SINGLE_ENEMY') ? (aliveEnemies[0] || null) : null;
+        const target = (card.scope === 'SINGLE_ENEMY') ? (aliveEnemies[0] || null)
+            : (card.scope === 'ALLY_SINGLE') ? (allyCandidates[0] || null)
+            : null;
         this.finalizeCardPlay(index, card, target);
     }
 

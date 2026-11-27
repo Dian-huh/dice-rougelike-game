@@ -94,6 +94,50 @@ export class UIInteractionSystem {
         };
     }
 
+        /**
+     * 🟢 S8：隊友選擇會話（沿用小視窗位置）。onChosen(member)；onCancel() 可選
+     * 開啟期間 scene.isPickingTarget = true，鎖住手牌、按鈕、暫停選單
+     */
+    static createAllyPickerSession(scene, candidates, title, onChosen, onCancel) {
+        return {
+            container: null,
+
+            show() {
+                this.destroy();
+                scene.isPickingTarget = true;
+                const c = scene.add.container(0, 0).setDepth(1500);
+                this.container = c;
+
+                const bg = scene.add.rectangle(450, 375, 800, 230, 0x000000, 0.95).setStrokeStyle(S(2), 0x4efa7b);
+                const titleText = scene.add.text(450, 308, title, { fontSize: px(14), fill: '#4efa7b' }).setOrigin(0.5);
+                c.add([bg, titleText]);
+
+                candidates.forEach((m, i) => {
+                    const x = 450 + (i - (candidates.length - 1) / 2) * 240;
+                    const btn = scene.add.text(x, 378, `${m.name}\nHP ${m.hp}/${m.maxHp}`, {
+                        fontSize: px(14), fill: '#ffffff', backgroundColor: '#222', align: 'center',
+                        padding: { x: S(10), y: S(6) }, lineSpacing: S(4)
+                    }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+                      .on('pointerdown', () => { this.destroy(); onChosen(m); });
+                    c.add(btn);
+                });
+
+                const cancelBtn = scene.add.text(450, 448, '[ 🚫 取消 ]', {
+                    fontSize: px(13), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(8), y: S(4) }
+                }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+                  .on('pointerdown', () => { this.destroy(); if (onCancel) onCancel(); });
+                c.add(cancelBtn);
+            },
+
+            destroy() {
+                if (!this.container) return;
+                this.container.destroy();
+                this.container = null;
+                scene.isPickingTarget = false;
+            }
+        };
+    }
+
     /**
      * 创建一个重骰确认框 UI 会话
      */

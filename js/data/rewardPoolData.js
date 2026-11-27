@@ -713,13 +713,14 @@ const BASE_REWARD_CARDS = [
     },
     {
         id: 'card_blessing_heal', theme: '主教',
-        name: '祝福', cost: 1, scope: 'SELF', tags: [],
-        desc: '回復3，獲得3點格擋',
+        name: '祝福', cost: 1, scope: 'ALLY_SINGLE', tags: [],
+        desc: '指定一名隊友回復3，並獲得3點格擋',
         implemented: true,
-        onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            combatSys.applyHealToHero(hero, 3, log);
-            hero.block += 3;
-            log(`🛡️ 效果發動：獲得3點格擋 (現為 ${hero.block})`);
+        onPlay: (hero, target, combatSys, deckSys, log) => {
+            const t = target || hero;
+            combatSys.applyHealTo(t, 3, log, hero);
+            t.block += 3;
+            log(`🛡️ 效果發動：${t.name} 獲得3點格擋 (現為 ${t.block})`);
         }
     },
     {

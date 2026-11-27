@@ -44,9 +44,15 @@ export class CardPlaySystem {
      * @returns { needsTarget: boolean, aliveEnemies: array }
      */
     // 改成：
-    static analyzeCardScope(card, enemies) {
+    static analyzeCardScope(card, enemies, party = []) {
         const scope = card.scope || 'SELF';
         const aliveEnemies = enemies.filter(e => e.hp > 0);
+
+        // 🟢 S8：友方指定。存活 >1 才需要選；只剩 1 名時自動選定（候選就是他）
+        if (scope === 'ALLY_SINGLE') {
+            const allyCandidates = party.filter(m => m.hp > 0);
+            return { needsTarget: false, needsAlly: allyCandidates.length > 1, aliveEnemies, allyCandidates };
+        }
 
         if (scope === 'SINGLE_ENEMY') {
             const targetable = CombatSystem.getTargetableEnemies(enemies);

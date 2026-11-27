@@ -726,6 +726,19 @@ export class CombatSystem {
     }
 
 
+    // 🟢 S8-b：治療量由「施法者 source」的回復量與加護決定，套用到 target 身上
+    static applyHealTo(target, baseHeal, logCallback, source = target) {
+        const actualHeal = baseHeal * (source.healRatio + source.battleHealBonus) + EffectEngine.getHealBonus(source);
+        target.hp = Math.min(target.maxHp, target.hp + actualHeal);
+        const who = (target === source) ? '' : `${target.name} `;
+        if (logCallback) logCallback(`💚 ${who}回復 ${actualHeal} 點 HP (現有 ${target.hp}/${target.maxHp})`);
+    }
+
+    static applyHealToHero(hero, baseHeal, logCallback) {
+        this.applyHealTo(hero, baseHeal, logCallback, hero);
+    }
+
+
     static applyHealToHero(hero, baseHeal, logCallback) {
         const actualHeal = baseHeal * (hero.healRatio + hero.battleHealBonus) + EffectEngine.getHealBonus(hero);
         hero.hp = Math.min(hero.maxHp, hero.hp + actualHeal);
