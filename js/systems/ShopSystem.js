@@ -4,6 +4,7 @@ import { EffectEngine } from './EffectEngine.js';
 import { UIInteractionSystem } from './UIInteractionSystem.js';
 import { SaveSystem } from './SaveSystem.js';
 import { fullOverlay, CX, X, Y, S, px } from '../config/layout.js';
+import { CardAssignFlow } from './CardAssignFlow.js';
 
 // 🟢 版面：座標沿用舊版 850x550 的設計值，統一用 X()/Y()/S()/px() 換算成 1920x1080。
 // addButton 的 y 參數也是舊版座標（內部轉換）。
@@ -16,6 +17,7 @@ const SHOP_PRICES = {
 };
 const PRICE_STEP = 10;
 const CARD_REFRESH_BASE_PRICE = 10;
+const MIN_CARDS_PER_MEMBER = 3;
 
 function pickDistinct(pool, count) {
     const available = pool.filter(item => item.implemented !== false && !item.hidden);
@@ -29,8 +31,8 @@ function pickDistinct(pool, count) {
 
 export class ShopSystem {
     static enterRest(scene, node, gameState) {
-        const before = gameState.hero.hp;
-        gameState.hero.hp = Math.min(gameState.hero.maxHp, before + 15);
+        const before = gameState.party.map(m => m.hp);
+        gameState.party.forEach(m => { m.hp = Math.min(m.maxHp, m.hp + 15); });
         SaveSystem.save(gameState);
         scene._restNode = node;
         scene._restLargeHealUsed = false;
@@ -40,7 +42,7 @@ export class ShopSystem {
             cardRefresh: 0, blessingRefresh: 0, statsRefresh: 0
         };
         scene._restContainer = null;
-        this.showRestMenu(scene, gameState, before, gameState.hero.hp);
+        this.showRestMenu(scene, gameState, before, gameState.party.map(m => m.hp));
     }
 
     static showRestMenu(scene, gameState, before, after) {
@@ -49,7 +51,10 @@ export class ShopSystem {
         scene._restContainer = container;
         const overlay = fullOverlay(scene, 0.94);
         const title = scene.add.text(CX, Y(55), '🔥 休息區', { fontSize: px(22), fill: '#ffcc00' }).setOrigin(0.5);
-        const status = scene.add.text(CX, Y(115), `基礎休息：HP ${before} → ${after}\n💰 金幣：${gameState.hero.gold || 0}`, {
+        const multi = gameState.party.length > 1;
+        const restLine = gameState.party
+            .map((m, i) => `${multi ? m.name + ' ' : ''}HP ${before[i]} → ${after[i]}`).join('\n');
+        const status = scene.add.text(CX, Y(115), `基礎休息：${multi ? '\n' : ''}${restLine}\n💰 金幣：${gameState.team.gold || 0}`, {
             fontSize: px(15), fill: '#ffffff', align: 'center', lineSpacing: S(8)
         }).setOrigin(0.5);
         container.add([overlay, title, status]);
@@ -59,9 +64,7 @@ export class ShopSystem {
             this.showShop(scene, gameState);
         });
         this.addButton(scene, container, 285, '💚 大量回血（回復 50% 最大 HP）', '#66ccff', () => {
-            const heal = Math.ceil(gameState.hero.maxHp * 0.5);
-            const oldHp = gameState.hero.hp;
-            gameState.hero.hp = Math.min(gameState.hero.maxHp, oldHp + heal);
+            gameState.party.forEach(m => { m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * 0.5)); });
             scene._restLargeHealUsed = true;
             scene._restChoiceMade = true;
             SaveSystem.save(gameState);
@@ -76,7 +79,7 @@ export class ShopSystem {
         scene._restContainer = container;
         const overlay = fullOverlay(scene, 0.94);
         const title = scene.add.text(CX, Y(42), '🛒 休息區商店', { fontSize: px(21), fill: '#ffcc00' }).setOrigin(0.5);
-        const gold = scene.add.text(CX, Y(78), `💰 金幣：${gameState.hero.gold || 0}`, { fontSize: px(14), fill: '#00ffaa' }).setOrigin(0.5);
+        const gold = scene.add.text(CX, Y(78), `💰 金幣：${gameState.team.gold || 0}`, { fontSize: px(14), fill: '#00ffaa' }).setOrigin(0.5);
         container.add([overlay, title, gold]);
 
         this.addButton(scene, container, 145, `🎴 買兩張新卡（${this.getPrice(scene, 'card')} 金幣）`, '#00ffaa', () => this.showCardOffer(scene, gameState));
@@ -103,7 +106,7 @@ export class ShopSystem {
         container.add(scene.add.text(CX, Y(38), `🎴 ${theme || '卡片'}：兩張一起購買或放棄`, {
             fontSize: px(17), fill: '#ffcc00', wordWrap: { width: S(760) }, align: 'center'
         }).setOrigin(0.5));
-        container.add(scene.add.text(CX, Y(72), `💰 剩餘金幣：${gameState.hero.gold || 0}`, {
+        container.add(scene.add.text(CX, Y(72), `💰 剩餘金幣：${gameState.team.gold || 0}`, {
             fontSize: px(14), fill: '#00ffaa'
         }).setOrigin(0.5));
 
@@ -118,20 +121,25 @@ export class ShopSystem {
         const buyButton = scene.add.text(CX, Y(380), `[ ✅ 一起購買（${price} 金幣） ]`, {
             fontSize: px(15), fill: '#00ffaa', backgroundColor: '#222', padding: { x: S(12), y: S(7) }
         }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
-            const deck = gameState.deckSys.originalDeck;
             if (!this.canPay(gameState, price)) {
                 this.showMessage(scene, gameState, '💰 金幣不足，無法購買這兩張卡片。');
                 return;
             }
-            if (deck.length + cards.length > (gameState.hero.deckCapacity || Infinity)) {
-                this.showMessage(scene, gameState, '🎴 牌組至少需要兩個空位，才能一起購買這兩張卡片。');
-                return;
-            }
-            cards.forEach(card => deck.push(DeckSystem.instantiateCardDef(card, gameState.hero.id)));
-            gameState.hero.gold -= price;
-            scene._shopState.card += 1;
-            SaveSystem.save(gameState);
-            this.showShop(scene, gameState);
+            // 兩張卡各自指定給誰；任何一步取消都回到這個畫面，不扣款
+            CardAssignFlow.run(scene, {
+                party: gameState.party,
+                deck: gameState.deckSys.originalDeck,
+                capacity: gameState.team.deckCapacity,
+                cardDefs: cards,
+                depth: 2300,
+                onDone: () => {
+                    gameState.team.gold -= price;
+                    scene._shopState.card += 1;
+                    SaveSystem.save(gameState);
+                    this.showShop(scene, gameState);
+                },
+                onCancel: () => {}
+            });
         });
         container.add(buyButton);
 
@@ -141,7 +149,7 @@ export class ShopSystem {
                 this.showMessage(scene, gameState, '💰 金幣不足，無法刷新卡片。');
                 return;
             }
-            gameState.hero.gold -= refreshPrice;
+            gameState.team.gold -= refreshPrice;
             scene._shopState.cardRefresh += 1;
             SaveSystem.save(gameState);
             this.showCardOffer(scene, gameState);
@@ -152,19 +160,27 @@ export class ShopSystem {
     static removeCard(scene, gameState) {
         const deck = gameState.deckSys.originalDeck;
         const price = this.getPrice(scene, 'remove');
-        if (deck.length <= 3) {
-            this.showMessage(scene, gameState, '牌組至少要保留 3 張卡片。');
+        const countOf = (m) => deck.filter(c => c.ownerId === m.id).length;
+        if (gameState.party.every(m => countOf(m) <= MIN_CARDS_PER_MEMBER)) {
+            this.showMessage(scene, gameState, `每位成員的牌組至少要保留 ${MIN_CARDS_PER_MEMBER} 張卡片。`);
             return;
         }
-        const picker = UIInteractionSystem.createDeckPickerSession(scene, deck, `🗑️ 選擇要移除的卡片（${price} 金幣，剩餘 ${gameState.hero.gold || 0} 金幣）：`, (idx, card) => {
-            if (!this.canPay(gameState, price)) return this.showShop(scene, gameState);
-            deck.splice(idx, 1);
-            gameState.hero.gold -= price;
-            scene._shopState.remove += 1;
-            SaveSystem.save(gameState);
-            this.showShop(scene, gameState);
-        }, () => this.showShop(scene, gameState), '[ 🚫 不移除 ]');
-        picker.show();
+        UIInteractionSystem.createTeamDeckSession(scene, {
+            party: gameState.party, deck, capacity: gameState.team.deckCapacity,
+            mode: 'card', depth: 2200,
+            title: `🗑️ 選擇要移除的卡片（${price} 金幣，剩餘 ${gameState.team.gold || 0} 金幣；每位成員至少保留 ${MIN_CARDS_PER_MEMBER} 張）`,
+            isCardEnabled: (card, m) => countOf(m) > MIN_CARDS_PER_MEMBER,
+            onPickCard: (idx) => {
+                if (!this.canPay(gameState, price)) return this.showShop(scene, gameState);
+                deck.splice(idx, 1);
+                gameState.team.gold -= price;
+                scene._shopState.remove += 1;
+                SaveSystem.save(gameState);
+                this.showShop(scene, gameState);
+            },
+            onCancel: () => this.showShop(scene, gameState),
+            cancelLabel: '[ 🚫 不移除 ]'
+        }).show();
     }
 
     static showBlessingOffer(scene, gameState) {
@@ -172,11 +188,13 @@ export class ShopSystem {
         const price = this.getPrice(scene, 'blessing');
         this.showChoiceUI(scene, gameState, `🔱 選擇一項加護（${price} 金幣）`, choices, blessing => {
             if (!this.canPay(gameState, price)) return false;
-            EffectEngine.addStacks(gameState.hero, blessing.id, 1);
-            gameState.hero.gold -= price;
-            scene._shopState.blessing += 1;
-            SaveSystem.save(gameState);
-            this.showShop(scene, gameState);
+            this.pickMember(scene, gameState.party, `🔱 【${blessing.name}】要給誰？`, (member) => {
+                EffectEngine.addStacks(member, blessing.id, 1);
+                gameState.team.gold -= price;
+                scene._shopState.blessing += 1;
+                SaveSystem.save(gameState);
+                this.showShop(scene, gameState);
+            });
             return true;
         }, item => item.desc(), 'blessing');
     }
@@ -186,12 +204,19 @@ export class ShopSystem {
         const price = this.getPrice(scene, 'stats');
         this.showChoiceUI(scene, gameState, `✨ 購買後兩項數值都會 +1（${price} 金幣）`, choices, () => {
             if (!this.canPay(gameState, price)) return false;
-            const adapter = { hero: gameState.hero, appendLog: () => {} };
-            choices.forEach(stat => stat.apply(adapter, 1));
-            gameState.hero.gold -= price;
-            scene._shopState.stats += 1;
-            SaveSystem.save(gameState);
-            this.showShop(scene, gameState);
+            const applyTo = (member) => {
+                const adapter = { hero: member, team: gameState.team, party: gameState.party, appendLog: () => {} };
+                choices.forEach(stat => stat.apply(adapter, 1));
+                gameState.team.gold -= price;
+                scene._shopState.stats += 1;
+                SaveSystem.save(gameState);
+                this.showShop(scene, gameState);
+            };
+            if (choices.some(s => s.target !== 'TEAM')) {
+                this.pickMember(scene, gameState.party, '✨ 兩項數值要給誰？', applyTo);
+            } else {
+                applyTo(gameState.party[0]);
+            }
             return true;
         }, item => item.desc(1), 'stats');
     }
@@ -202,7 +227,7 @@ export class ShopSystem {
         scene._restContainer = container;
         container.add(fullOverlay(scene, 0.95));
         container.add(scene.add.text(CX, Y(42), title, { fontSize: px(17), fill: '#ffcc00', wordWrap: { width: S(760) }, align: 'center' }).setOrigin(0.5));
-        container.add(scene.add.text(CX, Y(78), `💰 剩餘金幣：${gameState.hero.gold || 0}`, { fontSize: px(14), fill: '#00ffaa' }).setOrigin(0.5));
+        container.add(scene.add.text(CX, Y(78), `💰 剩餘金幣：${gameState.team.gold || 0}`, { fontSize: px(14), fill: '#00ffaa' }).setOrigin(0.5));
         choices.forEach((item, index) => {
             // 🔧 以畫面中心對稱排列（3 張時與舊版位置相同；1、2 張時也會置中）
             const x = X(425 + (index - (choices.length - 1) / 2) * 180);
@@ -223,7 +248,7 @@ export class ShopSystem {
                     this.showMessage(scene, gameState, '💰 金幣不足，無法刷新內容。');
                     return;
                 }
-                gameState.hero.gold -= refreshPrice;
+                gameState.team.gold -= refreshPrice;
                 scene._shopState[`${refreshType}Refresh`] += 1;
                 SaveSystem.save(gameState);
                 if (refreshType === 'blessing') this.showBlessingOffer(scene, gameState);
@@ -249,8 +274,17 @@ export class ShopSystem {
         container.add(button);
     }
 
+        // 🟢 S9-b：選成員。只有 1 位候選時直接選定；取消則留在原畫面（不扣款）
+    static pickMember(scene, candidates, title, onChosen) {
+        if (candidates.length === 1) { onChosen(candidates[0]); return; }
+        UIInteractionSystem.createAllyPickerSession(
+            scene, candidates, title, onChosen, () => {},
+            { center: true, overlay: true, depth: 2300 }
+        ).show();
+    }
+
     static canPay(gameState, price) {
-        return (gameState.hero.gold || 0) >= price;
+        return (gameState.team.gold || 0) >= price;
     }
 
     static getPrice(scene, type) {

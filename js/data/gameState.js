@@ -10,6 +10,7 @@ export function createTeam(seed = {}) {
         goldGainBonus: seed.goldGainBonus ?? 0,
         rewardCounts: seed.rewardCounts ? { ...seed.rewardCounts } : { STAT: 0, BLESSING: 0, CARD: 0 },
         manaBonus: 0,
+        deckCapacity: seed.deckCapacity ?? 15,
         mana: seed.mana ?? 0,           // 戰鬥中的共用魔力池（S4 起由 computeTeamMaxMana 決定上限）
         lastPlayedCard: null,
         activeEffects: []

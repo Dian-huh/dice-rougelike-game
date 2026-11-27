@@ -11,7 +11,7 @@ const SCHEMA_VERSION = 3;   // v3：party/team 結構
 // （對應 heroData.js 欄位生命週期稽核結果，'id' 同時也用來識別存檔屬於哪個角色）
 const HERO_PERMANENT_FIELDS = [
     'id', 'name', 'atk', 'critBonus', 'maxHp', 'hp', 'maxMana', 'healRatio',
-    'speedBonus', 'atkCount', 'armorMax', 'deckCapacity', 'startBlock',
+    'speedBonus', 'atkCount', 'armorMax', 'startBlock',
     'firstCardFreeEachBattle', 'activeEffects'
 ];
 
@@ -107,6 +107,7 @@ export const SaveSystem = {
             goldGainBonus: team.goldGainBonus,
             rewardCounts: team.rewardCounts,
             manaBonus: team.manaBonus,
+            deckCapacity: team.deckCapacity,
             activeEffects: team.activeEffects
         };
     },

@@ -68,27 +68,24 @@ export const STAT_POOL = [
         id: 'stat_mana_up',
         name: '魔力上限UP',
         weight: 1,
+        target: 'TEAM',
         roll: () => randInt(1, 2),
-        desc: (amount) => `魔力上限 +${amount} (可永久疊加)`,
-        apply: (scene, amount) => {
-            scene.hero.maxMana += amount;
-            scene.appendLog(`✨ 魔力上限 +${amount}！現上限: ${scene.hero.maxMana}`, 'system');
+        desc: (amount) => `全隊魔力上限 +${amount} (可永久疊加)`,
+        apply: (s, amount) => {
+            s.team.manaBonus = (s.team.manaBonus || 0) + amount;
+            s.appendLog(`✨ 全隊魔力上限 +${amount}！(加成合計: +${s.team.manaBonus})`, 'system');
         }
     },
     {
         id: 'stat_deck_limit_up',
-        // 🟢 確認語意：這是「玩家整副牌組（originalDeck）能持有的卡片數量上限」。
-        //    起始上限值本身尚未在 heroData.js 定義，需在第 3 階段補上
-        //    hero.deckCapacity 初始值，並在牌組已達上限時，CARD 類獎勵改成
-        //    「選一張現有卡片刪除來替換」的流程（RewardSystem 需要新增此互動）。
-        //    這裡的獎勵只負責把上限往上加，讓玩家有更多容納空間。
         name: '牌組上限UP',
         weight: 1,
+        target: 'TEAM',
         roll: () => randInt(1, 3),
-        desc: (amount) => `牌組上限 +${amount} (可永久疊加)`,
-        apply: (scene, amount) => {
-            scene.hero.deckCapacity = (scene.hero.deckCapacity || 0) + amount;
-            scene.appendLog(`✨ 牌組上限 +${amount}！現上限: ${scene.hero.deckCapacity}`, 'system');
+        desc: (amount) => `全隊每人牌組上限 +${amount} (可永久疊加)`,
+        apply: (s, amount) => {
+            s.team.deckCapacity = (s.team.deckCapacity || 0) + amount;
+            s.appendLog(`✨ 全隊牌組上限 +${amount}！現上限: ${s.team.deckCapacity}`, 'system');
         }
     },
     {
@@ -106,11 +103,12 @@ export const STAT_POOL = [
         id: 'stat_gold_gain_up',
         name: '金幣獲得量UP',
         weight: 1,
+        target: 'TEAM',
         roll: () => randInt(10, 30), // 百分比
-        desc: (amount) => `金幣獲得量 +${amount}% (可永久疊加)`,
-        apply: (scene, amount) => {
-            scene.hero.goldGainBonus = (scene.hero.goldGainBonus || 0) + amount;
-            scene.appendLog(`✨ 金幣獲得量 +${amount}%！(現總加成: +${scene.hero.goldGainBonus}%)`, 'system');
+        desc: (amount) => `全隊金幣獲得量 +${amount}% (可永久疊加)`,
+        apply: (s, amount) => {
+            s.team.goldGainBonus = (s.team.goldGainBonus || 0) + amount;
+            s.appendLog(`✨ 金幣獲得量 +${amount}%！(現總加成: +${s.team.goldGainBonus}%)`, 'system');
         }
     },
     {
@@ -945,18 +943,19 @@ export const COLLECTION_MILESTONES = [
         category: 'STAT',
         threshold: 4,
         name: '數值類收集 x4',
-        desc: '(攻擊、爆擊、格擋、魔力、護甲、速度、回復量) 各 +1',
+        desc: '(攻擊、爆擊、格擋、護甲、速度、回復量) 全員各 +1，全隊魔力上限 +1',
         apply: (scene) => {
-            const hero = scene.hero;
-            hero.atk += 1;
-            hero.critBonus += 1;
-            hero.startBlock = (hero.startBlock || 0) + 1; // 🟢 確認：這裡的「格擋」= 回合開始時獲得的格擋值，永久疊加到 startBlock
-            hero.maxMana += 1;
-            hero.armorMax += 1;
-            hero.speedBonus += 1;
-            hero.healRatio += 1;
-            EffectEngine.addStacks(hero, 'collection_stat_4', 1);
-            scene.appendLog(`🏅 [收集達成] 數值類獎勵達 4 個！全數值 +1！`, 'system');
+            scene.party.forEach(m => {
+                m.atk += 1;
+                m.critBonus += 1;
+                m.startBlock = (m.startBlock || 0) + 1; // 回合開始時獲得的格擋值
+                m.armorMax += 1;
+                m.speedBonus += 1;
+                m.healRatio += 1;
+                EffectEngine.addStacks(m, 'collection_stat_4', 1);
+            });
+            scene.team.manaBonus = (scene.team.manaBonus || 0) + 1;
+            scene.appendLog(`🏅 [收集達成] 數值類獎勵達 4 個！全員全數值 +1！`, 'system');
         }
     },
     {
@@ -964,18 +963,19 @@ export const COLLECTION_MILESTONES = [
         category: 'STAT',
         threshold: 6,
         name: '數值類收集 x6',
-        desc: '(攻擊、爆擊、格擋、魔力、護甲、速度、回復量) 各 +1',
+        desc: '(攻擊、爆擊、格擋、護甲、速度、回復量) 全員各再 +1，全隊魔力上限再 +1',
         apply: (scene) => {
-            const hero = scene.hero;
-            hero.atk += 1;
-            hero.critBonus += 1;
-            hero.startBlock = (hero.startBlock || 0) + 1;
-            hero.maxMana += 1;
-            hero.armorMax += 1;
-            hero.speedBonus += 1;
-            hero.healRatio += 1;
-            EffectEngine.addStacks(hero, 'collection_stat_6', 1);
-            scene.appendLog(`🏅 [收集達成] 數值類獎勵達 6 個！全數值再 +1！`, 'system');
+            scene.party.forEach(m => {
+                m.atk += 1;
+                m.critBonus += 1;
+                m.startBlock = (m.startBlock || 0) + 1;
+                m.armorMax += 1;
+                m.speedBonus += 1;
+                m.healRatio += 1;
+                EffectEngine.addStacks(m, 'collection_stat_6', 1);
+            });
+            scene.team.manaBonus = (scene.team.manaBonus || 0) + 1;
+            scene.appendLog(`🏅 [收集達成] 數值類獎勵達 6 個！全員全數值再 +1！`, 'system');
         }
     },
     {
@@ -983,12 +983,14 @@ export const COLLECTION_MILESTONES = [
         category: 'BLESSING',
         threshold: 4,
         name: '加護類收集 x4',
-        desc: '全加護層數 +1',
+        desc: '全員全加護層數 +1',
         apply: (scene) => {
-            ['blessing_guardian', 'blessing_desperation', 'blessing_tyrant', 'blessing_fortify', 'blessing_all_out']
-                .forEach(id => EffectEngine.addStacks(scene.hero, id, 1));
-            EffectEngine.addStacks(scene.hero, 'collection_blessing_4', 1);
-            scene.appendLog(`🏅 [收集達成] 加護類獎勵達 4 個！全加護層數 +1！`, 'system');
+            scene.party.forEach(m => {
+                ['blessing_guardian', 'blessing_desperation', 'blessing_tyrant', 'blessing_fortify', 'blessing_all_out']
+                    .forEach(id => EffectEngine.addStacks(m, id, 1));
+                EffectEngine.addStacks(m, 'collection_blessing_4', 1);
+            });
+            scene.appendLog(`🏅 [收集達成] 加護類獎勵達 4 個！全員全加護層數 +1！`, 'system');
         }
     },
     {
@@ -998,8 +1000,10 @@ export const COLLECTION_MILESTONES = [
         name: '卡片類收集 x2',
         desc: '戰鬥開始時，第一張打出的卡片變 0 費',
         apply: (scene) => {
-            scene.hero.firstCardFreeEachBattle = true; // TODO：第5階段串接到 BattleScene 的出牌邏輯
-            EffectEngine.addStacks(scene.hero, 'collection_card_2', 1);
+            scene.party.forEach(m => {
+                m.firstCardFreeEachBattle = true;
+                EffectEngine.addStacks(m, 'collection_card_2', 1);
+            });
             scene.appendLog(`🏅 [收集達成] 卡片類獎勵達 2 個！戰鬥開始時第一張卡片變 0 費！`, 'system');
         }
     }

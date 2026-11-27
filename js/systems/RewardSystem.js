@@ -7,6 +7,8 @@ import {
 } from '../data/rewardPoolData.js';
 import { EffectEngine } from './EffectEngine.js';
 import { fullOverlay, X, Y, S, px } from '../config/layout.js';
+import { UIInteractionSystem } from './UIInteractionSystem.js';
+import { CardAssignFlow } from './CardAssignFlow.js';
 // ====================================================================
 // 🟢 第 2 階段：抽獎邏輯 + UI 重構
 //
@@ -34,9 +36,9 @@ export class RewardSystem {
         const stageName = (stageData && stageData.name) ? stageData.name : '戰鬥';
 
         if (config.baseGold) {
-            const goldBonusPct = scene.hero.goldGainBonus || 0;
+            const goldBonusPct = scene.team.goldGainBonus || 0;
             const finalGold = Math.round(config.baseGold * (1 + goldBonusPct / 100));
-            scene.hero.gold = (scene.hero.gold || 0) + finalGold;
+            scene.team.gold = (scene.team.gold || 0) + finalGold;
         }
 
         // 🟢 修正：extraChoices 現在代表「可多選幾次」，不再撐大候選格數
@@ -125,6 +127,7 @@ export class RewardSystem {
                 category,
                 title,
                 desc,
+                needsMember: rolled.some(r => r.item.target !== 'TEAM'),   // 🟢 S9：整組都是全隊類時不用選成員
                 apply: (s) => {
                     rolled.forEach(r => r.item.apply(s, r.amount));
                 }
@@ -137,6 +140,7 @@ export class RewardSystem {
                 category,
                 title: `${catLabel} ${item.name}`,
                 desc: item.desc(),
+                needsMember: true,
                 apply: (s) => item.apply(s)
             };
         }
@@ -169,17 +173,12 @@ export class RewardSystem {
                 ? `(${displayCost}費，依聖痕層數浮動)`
                 : `(${displayCost}費)`;
 
-            const newCard = DeckSystem.instantiateCardDef(cardDef, scene.hero.id);   // S9 起改為由玩家選擇放進誰名下
-
             return {
                 category,
                 title: `${catLabel} [卡牌] ${cardDef.name}`,
                 desc: `${costLabel} ${cardDef.desc}`,
-                pendingCardDef: newCard,   // 🟢 給 onRewardChosen 判斷是否要走替換流程
-                apply: (s) => {
-                    s.deckSys.originalDeck.push(newCard);
-                    s.appendLog(`🎁 獲得新卡片：[${newCard.name}]！`, 'system');
-                }
+                cardDef,            // 🟢 S9-b：實際分配由 CardAssignFlow 處理（選成員、已滿則替換）
+                apply: () => {}
             };
         }
 
@@ -199,9 +198,9 @@ export class RewardSystem {
         const trackedCategories = ['STAT', 'BLESSING', 'CARD'];
         if (!trackedCategories.includes(category)) return;
 
-        scene.hero.rewardCounts = scene.hero.rewardCounts || { STAT: 0, BLESSING: 0, CARD: 0 };
-        scene.hero.rewardCounts[category] = (scene.hero.rewardCounts[category] || 0) + 1;
-        const currentCount = scene.hero.rewardCounts[category];
+        scene.team.rewardCounts = scene.team.rewardCounts || { STAT: 0, BLESSING: 0, CARD: 0 };
+        scene.team.rewardCounts[category] = (scene.team.rewardCounts[category] || 0) + 1;
+        const currentCount = scene.team.rewardCounts[category];
 
         const milestone = COLLECTION_MILESTONES.find(m => m.category === category && m.threshold === currentCount);
         if (milestone) {
@@ -223,8 +222,7 @@ export class RewardSystem {
 
         const overlay = fullOverlay(scene, 0.9);
         const title = scene.add.text(X(260), Y(40), `🏆 ${stageName} 戰鬥獲勝！`, { fontSize: px(20), fill: '#ffcc00' });
-        const subTitle = scene.add.text(X(280), Y(68), `💰 現有金幣: ${scene.hero.gold || 0}`, { fontSize: px(13), fill: '#00ffaa' });
-
+        const subTitle = scene.add.text(X(280), Y(68), `💰 現有金幣: ${scene.team.gold || 0}`, { fontSize: px(13), fill: '#00ffaa' });
         rewardContainer.add([overlay, title, subTitle]);
 
         // 🟢 新增：多選提示（只有還能選超過1項時才顯示，避免平常畫面多雜訊）
@@ -267,11 +265,11 @@ export class RewardSystem {
             fontSize: px(14), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(10), y: S(5) }
         }).setInteractive({ useHandCursor: true })
           .on('pointerdown', () => {
-              const goldBonusPct = scene.hero.goldGainBonus || 0;                    // 🔧 Stage 5後續修正
-              const bonusGold = Math.round(50 * (1 + goldBonusPct / 100));           // 🔧 套用跟戰鬥勝利金幣一致的加成公式
-              scene.hero.gold = (scene.hero.gold || 0) + bonusGold;
-              scene.hero.hp = Math.min(scene.hero.maxHp, scene.hero.hp + 5);
-              scene.appendLog(`🚫 跳過獎勵：獲得 +${bonusGold} 金幣，並恢復 5 HP`, 'system');
+              const goldBonusPct = scene.team.goldGainBonus || 0;
+              const bonusGold = Math.round(50 * (1 + goldBonusPct / 100));
+              scene.team.gold = (scene.team.gold || 0) + bonusGold;
+              scene.party.forEach(m => { m.hp = Math.min(m.maxHp, m.hp + 5); });
+              scene.appendLog(`🚫 跳過獎勵：獲得 +${bonusGold} 金幣，${scene.party.length > 1 ? '全員' : ''}恢復 5 HP`, 'system');
               rewardContainer.destroy();
               scene._rewardContainer = null;
               if (scene && typeof scene.nextStage === 'function') scene.nextStage();
@@ -301,26 +299,58 @@ export class RewardSystem {
             }
         };
 
-        // 🟢 新增：CARD 類且牌組已達上限時，先跳出替換選擇 UI，選完/放棄後才繼續原本流程
-        const atCapacity = slot.category === 'CARD' &&
-            scene.deckSys.originalDeck.length >= (scene.hero.deckCapacity || Infinity);
-
-        if (atCapacity) {
-            if (scene._rewardContainer) {
-                scene._rewardContainer.destroy();
-                scene._rewardContainer = null;
-            }
-            const onReplaceSuccess = () => {
-                this.handleCollectionProgress(scene, slot.category);
-                finalizeChoice();
-            };
-            this.showCardReplacePicker(scene, slot.pendingCardDef, onReplaceSuccess, finalizeChoice);
+        // 🟢 S9-b：卡片獎勵走全隊牌組畫面；取消則回到獎勵畫面（不消耗選擇、不計收集）
+        if (slot.category === 'CARD') {
+            CardAssignFlow.run(scene, {
+                party: scene.party,
+                deck: scene.deckSys.originalDeck,
+                capacity: scene.team.deckCapacity,
+                cardDefs: [slot.cardDef],
+                depth: 2100,
+                onDone: (assigned) => {
+                    const a = assigned[0];
+                    scene.appendLog(a.replaced
+                        ? `🔄 [${a.member.name}] 以 [${a.card.name}] 替換掉 [${a.replaced.name}]！`
+                        : `🎁 [${a.member.name}] 獲得新卡片：[${a.card.name}]！`, 'system');
+                    this.handleCollectionProgress(scene, slot.category);
+                    finalizeChoice();
+                },
+                onCancel: () => {}
+            });
             return;
         }
 
-        slot.apply(scene);
-        this.handleCollectionProgress(scene, slot.category);
-        finalizeChoice();
+        const applyTo = (member) => {
+            if (scene.party.length > 1 && slot.needsMember) {
+                scene.appendLog(`🎯 套用對象：${member.name}`, 'system');
+            }
+            slot.apply(this.makeApplyCtx(scene, member));
+            this.handleCollectionProgress(scene, slot.category);
+            finalizeChoice();
+        };
+
+        // 需要成員的獎勵先選對象；取消則回到獎勵畫面（不扣次數、不計收集）
+        if (slot.needsMember && scene.party.length > 1) {
+            const session = UIInteractionSystem.createAllyPickerSession(
+                scene, scene.party, `🎁 ${slot.title}：要套用給誰？`,
+                (member) => applyTo(member), () => {},
+                { center: true, overlay: true, depth: 2100 }
+            );
+            session.show();
+            return;
+        }
+        applyTo(scene.party[0]);
+    }
+
+    // 獎勵 apply 用的 adapter：hero＝被選中的成員（無需選成員的獎勵＝隊長），其餘共用資源走 team
+    static makeApplyCtx(scene, member) {
+        return {
+            hero: member,
+            party: scene.party,
+            team: scene.team,
+            deckSys: scene.deckSys,
+            appendLog: (m, sender) => scene.appendLog(m, sender)
+        };
     }
 
     // ----------------------------------------------------------------
@@ -380,11 +410,11 @@ export class RewardSystem {
             rerollState.freeUsed = true;
         } else {
             const cost = 20 + 5 * rerollState.paidCount;
-            if ((scene.hero.gold || 0) < cost) {
+            if ((scene.team.gold || 0) < cost) {
                 scene.appendLog(`⚠️ 金幣不足，無法刷新獎勵 (需要 ${cost} 金幣)`, 'system');
                 return;
             }
-            scene.hero.gold -= cost;
+            scene.team.gold -= cost;
             rerollState.paidCount += 1;
         }
 

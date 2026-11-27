@@ -95,26 +95,32 @@ export class UIInteractionSystem {
     }
 
         /**
-     * 🟢 S8：隊友選擇會話（沿用小視窗位置）。onChosen(member)；onCancel() 可選
+     * 🟢 S8：隊友選擇會話。onChosen(member)；onCancel() 可選
+     * opts.center / opts.overlay / opts.depth：疊在全螢幕畫面（例如獎勵畫面）上時使用
      * 開啟期間 scene.isPickingTarget = true，鎖住手牌、按鈕、暫停選單
      */
-    static createAllyPickerSession(scene, candidates, title, onChosen, onCancel) {
+    static createAllyPickerSession(scene, candidates, title, onChosen, onCancel, opts = {}) {
+        const cx = opts.center ? CX : 450;
+        const cy = opts.center ? Y(275) : 375;
         return {
             container: null,
 
             show() {
                 this.destroy();
                 scene.isPickingTarget = true;
-                const c = scene.add.container(0, 0).setDepth(1500);
+                const c = scene.add.container(0, 0).setDepth(opts.depth || 1500);
                 this.container = c;
 
-                const bg = scene.add.rectangle(450, 375, 800, 230, 0x000000, 0.95).setStrokeStyle(S(2), 0x4efa7b);
-                const titleText = scene.add.text(450, 308, title, { fontSize: px(14), fill: '#4efa7b' }).setOrigin(0.5);
+                if (opts.overlay) c.add(fullOverlay(scene, 0.85));
+                const bg = scene.add.rectangle(cx, cy, 800, 230, 0x000000, 0.95).setStrokeStyle(S(2), 0x4efa7b);
+                const titleText = scene.add.text(cx, cy - 67, title, {
+                    fontSize: px(14), fill: '#4efa7b', align: 'center', wordWrap: { width: 740 }
+                }).setOrigin(0.5);
                 c.add([bg, titleText]);
 
                 candidates.forEach((m, i) => {
-                    const x = 450 + (i - (candidates.length - 1) / 2) * 240;
-                    const btn = scene.add.text(x, 378, `${m.name}\nHP ${m.hp}/${m.maxHp}`, {
+                    const x = cx + (i - (candidates.length - 1) / 2) * 240;
+                    const btn = scene.add.text(x, cy + 3, `${m.name}\nHP ${m.hp}/${m.maxHp}`, {
                         fontSize: px(14), fill: '#ffffff', backgroundColor: '#222', align: 'center',
                         padding: { x: S(10), y: S(6) }, lineSpacing: S(4)
                     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
@@ -122,7 +128,7 @@ export class UIInteractionSystem {
                     c.add(btn);
                 });
 
-                const cancelBtn = scene.add.text(450, 448, '[ 🚫 取消 ]', {
+                const cancelBtn = scene.add.text(cx, cy + 73, '[ 🚫 取消 ]', {
                     fontSize: px(13), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(8), y: S(4) }
                 }).setOrigin(0.5).setInteractive({ useHandCursor: true })
                   .on('pointerdown', () => { this.destroy(); if (onCancel) onCancel(); });
@@ -178,6 +184,144 @@ export class UIInteractionSystem {
                     this.container.destroy();
                     this.container = null;
                 }
+            }
+        };
+    }
+
+        /**
+     * 🟢 S9-b：全隊牌組畫面，依所屬成員分欄顯示（每欄標題 張數/上限）。
+     * cfg: party, deck, capacity, title, mode('view'|'owner'|'card'), depth,
+     *   pending(待分配的卡片定義，顯示在上方), costLabel(card)=>字串,
+     *   mode 'owner'：點成員欄標題 → onPickOwner(member)
+     *   mode 'card' ：點 isCardEnabled(card, member) 為 true 的卡 → onPickCard(idx, card, member)（idx 為 deck 內索引）
+     *   onCancel / cancelLabel：底部按鈕（view 模式用來關閉）
+     * 內容比畫面高時可用滾輪或 ▲▼ 捲動
+     */
+    static createTeamDeckSession(scene, cfg) {
+        const party = cfg.party || [];
+        const mode = cfg.mode || 'view';
+        const cap = cfg.capacity ?? Infinity;
+        const capText = cap === Infinity ? '∞' : cap;
+        const CARD_W = 170, CARD_H = 140, GAP = 10, HEADER_H = 76;
+        const defaultCost = (card) => (typeof card.getCost === 'function') ? `${card.cost}費(浮動)` : `${card.cost}費`;
+        const costLabel = cfg.costLabel || defaultCost;
+
+        return {
+            container: null,
+            _wheel: null,
+            _mask: null,
+
+            show() {
+                this.destroy();
+                scene.isPickingTarget = true;
+                const c = scene.add.container(0, 0).setDepth(cfg.depth || 2200);
+                this.container = c;
+                c.add(fullOverlay(scene, 0.94));
+                c.add(scene.add.text(CX, 40, cfg.title || '', {
+                    fontSize: px(16), fill: '#ffcc00', align: 'center', wordWrap: { width: 1700 }
+                }).setOrigin(0.5));
+
+                let vy = 100;
+                if (cfg.pending) {
+                    const p = cfg.pending;
+                    c.add(scene.add.rectangle(CX, 150, 1000, 100, 0x1a382b, 1).setStrokeStyle(S(2), 0x4efa7b));
+                    c.add(scene.add.text(CX, 150, `🆕 ${p.name} (${costLabel(p)})\n${p.desc || ''}`, {
+                        fontSize: px(12), fill: '#ffffff', align: 'center', wordWrap: { width: 960 }, lineSpacing: S(3)
+                    }).setOrigin(0.5));
+                    vy = 220;
+                }
+                const vh = 1000 - vy;
+                const inView = (p) => p.y >= vy && p.y <= vy + vh;
+
+                const grid = scene.add.container(0, vy);
+                c.add(grid);
+
+                const n = Math.max(1, party.length);
+                const colW = 1840 / n;
+                const perRow = Math.max(1, Math.floor((colW - 20) / (CARD_W + GAP)));
+                let contentH = HEADER_H;
+
+                party.forEach((m, i) => {
+                    const x0 = 40 + i * colW;
+                    const mid = x0 + colW / 2;
+                    const owned = cfg.deck.filter(card => card.ownerId === m.id);
+                    const full = owned.length >= cap;
+                    const head = `${m.hp <= 0 ? '💀 ' : ''}${m.name}　${owned.length}/${capText}`;
+
+                    if (mode === 'owner') {
+                        const hb = scene.add.rectangle(mid, 30, colW - 20, 60, 0x1a382b)
+                            .setStrokeStyle(S(2), 0x4efa7b).setInteractive({ useHandCursor: true })
+                            .on('pointerdown', (p) => { if (!inView(p)) return; this.destroy(); cfg.onPickOwner(m); });
+                        const ht = scene.add.text(mid, 30, `[ 給 ${head} ]${full ? ' 已滿，需替換' : ''}`, {
+                            fontSize: px(13), fill: full ? '#ffcc66' : '#4efa7b'
+                        }).setOrigin(0.5);
+                        grid.add([hb, ht]);
+                    } else {
+                        grid.add(scene.add.text(mid, 30, head, { fontSize: px(15), fill: '#66ccff' }).setOrigin(0.5));
+                    }
+
+                    owned.forEach((card, idx) => {
+                        const col = idx % perRow, row = Math.floor(idx / perRow);
+                        const cx = x0 + 10 + col * (CARD_W + GAP) + CARD_W / 2;
+                        const cy = HEADER_H + row * (CARD_H + GAP) + CARD_H / 2;
+                        const enabled = mode === 'card' && (!cfg.isCardEnabled || cfg.isCardEnabled(card, m));
+                        const dim = mode === 'card' && !enabled;
+
+                        const bg = scene.add.rectangle(cx, cy, CARD_W, CARD_H, dim ? 0x181820 : 0x222233)
+                            .setStrokeStyle(S(2), enabled ? 0xffff00 : (dim ? 0x444444 : 0x00ffff));
+                        const left = cx - CARD_W / 2 + 8, top = cy - CARD_H / 2 + 4;
+                        const color = dim ? '#666666' : '#ffffff';
+                        const name = scene.add.text(left, top, `${card.name}${card._fresh ? ' 🆕' : ''}`, {
+                            fontSize: px(11), fill: color, wordWrap: { width: CARD_W - 16 }
+                        });
+                        const cost = scene.add.text(left, top + 36, costLabel(card, m), { fontSize: px(9), fill: dim ? '#555555' : '#66ccff' });
+                        const desc = scene.add.text(left, top + 64, card.desc || '', {
+                            fontSize: px(8), fill: dim ? '#555555' : '#aaaaaa', wordWrap: { width: CARD_W - 16, useAdvancedWrap: true }
+                        });
+                        if (enabled) {
+                            bg.setInteractive({ useHandCursor: true })
+                              .on('pointerdown', (p) => { if (!inView(p)) return; this.destroy(); cfg.onPickCard(cfg.deck.indexOf(card), card, m); });
+                        }
+                        grid.add([bg, name, cost, desc]);
+                        contentH = Math.max(contentH, cy + CARD_H / 2 + GAP);
+                    });
+                });
+
+                // 捲動：遮罩只顯示可視範圍
+                const maxScroll = Math.max(0, contentH - vh);
+                let scroll = 0;
+                const setScroll = (v) => { scroll = Phaser.Math.Clamp(v, 0, maxScroll); grid.y = vy - scroll; };
+                const mask = scene.make.graphics({ x: 0, y: 0, add: false });
+                mask.fillStyle(0xffffff);
+                mask.fillRect(40, vy, 1840, vh);
+                grid.setMask(mask.createGeometryMask());
+                this._mask = mask;
+                this._wheel = (pointer, over, dx, dy) => setScroll(scroll + dy * 0.5);
+                scene.input.on('wheel', this._wheel);
+
+                if (maxScroll > 0) {
+                    const mk = (y, label, d) => c.add(scene.add.text(1885, y, label, {
+                        fontSize: px(20), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(4) }
+                    }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => setScroll(scroll + d)));
+                    mk(vy + 30, '▲', -(CARD_H + GAP));
+                    mk(vy + vh - 30, '▼', CARD_H + GAP);
+                }
+
+                if (cfg.onCancel) {
+                    c.add(scene.add.text(CX, 1040, cfg.cancelLabel || '[ 🚫 取消 ]', {
+                        fontSize: px(14), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(10), y: S(5) }
+                    }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+                      .on('pointerdown', () => { this.destroy(); cfg.onCancel(); }));
+                }
+            },
+
+            destroy() {
+                if (this._wheel) { scene.input.off('wheel', this._wheel); this._wheel = null; }
+                if (this._mask) { this._mask.destroy(); this._mask = null; }
+                if (!this.container) return;
+                this.container.destroy();
+                this.container = null;
+                scene.isPickingTarget = false;
             }
         };
     }

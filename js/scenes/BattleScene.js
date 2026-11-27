@@ -137,7 +137,7 @@ export class BattleScene extends Phaser.Scene {
         this._pauseMenuContainer = null;   // Scene 實例會被重複使用，進場時要重置
         this.pauseBtn = this.createButton(L.pauseBtn.x, L.pauseBtn.y, '⏸ 選單', () => this.openPauseMenu());
         this.blessingPanelContainer = null;
-        this.deckPanelContainer = null;
+        this._deckSession = null;
         this.statusPanelContainer = null;
 
         this.appendLog(`⚔️ 進入關卡【${this.currentStage.name}】！遇到 ${this.enemies.length} 個敵人！`, 'system');
@@ -377,101 +377,31 @@ export class BattleScene extends Phaser.Scene {
     }
 
     toggleDeckPanel() {
-        if (this.deckPanelContainer) {
-            this.closeDeckPanel();
-            return;
-        }
+        if (this._deckSession) { this.closeDeckPanel(); return; }
         if (this.isPickingTarget || this.rerollPromptContainer || this.blessingPanelContainer) return;
 
-        const groups = this.deckSys.getCollectionSummary();
-        const container = this.add.container(0, 0).setDepth(1800);
-        const overlay = fullOverlay(this, 0.9);
-        const title = this.add.text(CX, 50, `🎴 目前牌組收藏 (${this.deckSys.originalDeck.length}/${this.hero.deckCapacity || '∞'})`, { fontSize: px(16), fill: '#ffcc00' }).setOrigin(0.5);
-        container.add([overlay, title]);
-
-        // 🟢 可捲動區域：卡片群組全部放進 gridContainer，viewport 外的部分靠遮罩隱藏
-        const viewportX = 40, viewportY = 110, viewportW = 1840, viewportH = 800;
-        const gridContainer = this.add.container(0, 0);
-        container.add(gridContainer);
-
-        const perRow = 8, cardW = 210, cardH = 200, stepX = 225, stepY = 215;
-        const startX = CX - ((perRow - 1) * stepX) / 2;
-        groups.forEach((g, idx) => {
-            const col = idx % perRow;
-            const row = Math.floor(idx / perRow);
-            const x = startX + col * stepX;
-            const y = viewportY + cardH / 2 + 10 + row * stepY;
-            const left = x - cardW / 2 + 10, top = y - cardH / 2;
-
-            const owner = CardPlaySystem.getOwner(g.card, this.party, this.hero);
-            const { cost } = CombatSystem.getDisplayCost(g.card, owner, this.battleCtx);
-            const costLabel = (typeof g.card.getCost === 'function') ? `${cost}費(浮動)` : `${cost}費`;
-            const countLabel = g.count > 1 ? ` x${g.count}` : '';
-
-            const cardBg = this.add.rectangle(x, y, cardW, cardH, 0x222233).setStrokeStyle(S(2), 0x00ffff);
-            const nameText = this.add.text(left, top + 8, `${g.card.name}${countLabel}`, { fontSize: px(12), fill: '#fff', wordWrap: { width: cardW - 20 } });
-            const costText = this.add.text(left, top + 52, costLabel, { fontSize: px(10), fill: '#66ccff' });
-            const descText = this.add.text(left, top + 80, g.card.desc, { fontSize: px(9), fill: '#aaaaaa', wordWrap: { width: cardW - 20, useAdvancedWrap: true } });
-
-            gridContainer.add([cardBg, nameText, costText, descText]);
+        this._deckSession = UIInteractionSystem.createTeamDeckSession(this, {
+            party: this.party,
+            deck: this.deckSys.originalDeck,
+            capacity: this.team.deckCapacity,
+            mode: 'view',
+            depth: 1800,
+            title: `🎴 目前牌組收藏 (共 ${this.deckSys.originalDeck.length} 張，每人上限 ${this.team.deckCapacity})`,
+            costLabel: (card) => {
+                const owner = CardPlaySystem.getOwner(card, this.party, this.hero);
+                const { cost } = CombatSystem.getDisplayCost(card, owner, this.battleCtx);
+                return (typeof card.getCost === 'function') ? `${cost}費(浮動)` : `${cost}費`;
+            },
+            cancelLabel: '[ 關閉 ]',
+            onCancel: () => { this._deckSession = null; this.openPauseMenu(); }
         });
-
-        // 遮罩：只顯示 viewport 範圍內的內容
-        const maskGraphics = this.add.graphics();
-        maskGraphics.fillStyle(0xffffff);
-        maskGraphics.fillRect(viewportX, viewportY, viewportW, viewportH);
-        maskGraphics.setVisible(false);
-        gridContainer.setMask(maskGraphics.createGeometryMask());
-
-        // 捲動範圍計算
-        const totalRows = Math.ceil(groups.length / perRow);
-        const totalContentHeight = totalRows * stepY + 20;
-        const maxScroll = Math.max(0, totalContentHeight - viewportH);
-
-        // delta > 0：往下看（內容上移）
-        const scrollBy = (delta) => {
-            gridContainer.y = Phaser.Math.Clamp(gridContainer.y - delta, -maxScroll, 0);
-        };
-
-        // 滑鼠滾輪（桌面）：向下滾 = 往後看
-        this._deckWheelHandler = (pointer, objs, dx, dy) => scrollBy(dy * 0.5);
-        this.input.on('wheel', this._deckWheelHandler);
-
-        // 上下按鈕（觸控/手機）
-        if (maxScroll > 0) {
-            const upBtn = this.add.text(1850, viewportY + 30, '▲', { fontSize: px(20), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(4) } })
-                .setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => scrollBy(-215));
-            const downBtn = this.add.text(1850, viewportY + viewportH - 30, '▼', { fontSize: px(20), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(4) } })
-                .setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => scrollBy(215));
-            container.add([upBtn, downBtn]);
-        }
-
-        const closeBtn = this.add.text(CX, 1000, '[ 關閉 ]', {
-            fontSize: px(15), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(12), y: S(6) }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
-              this.closeDeckPanel();
-              this.openPauseMenu();
-          });
-        container.add(closeBtn);
-
-        this.deckPanelContainer = container;
-        this._deckMaskGraphics = maskGraphics;
+        this._deckSession.show();
     }
 
-    // 🟢 統一收尾：銷毀面板、遮罩，並解除 wheel 監聽（避免累積殘留監聽器）
     closeDeckPanel() {
-        if (this._deckWheelHandler) {
-            this.input.off('wheel', this._deckWheelHandler);
-            this._deckWheelHandler = null;
-        }
-        if (this._deckMaskGraphics) {
-            this._deckMaskGraphics.destroy();
-            this._deckMaskGraphics = null;
-        }
-        if (this.deckPanelContainer) {
-            this.deckPanelContainer.destroy();
-            this.deckPanelContainer = null;
+        if (this._deckSession) {
+            this._deckSession.destroy();
+            this._deckSession = null;
         }
     }
 
@@ -702,7 +632,7 @@ export class BattleScene extends Phaser.Scene {
         this._setLogScroll(this._logMaxScroll());
 
         this._logWheelHandler = (pointer, objs, dx, dy) => {
-            if (this.deckPanelContainer || !this._logPanel) return;
+            if (this._deckSession || !this._logPanel) return;
             if (pointer.x < cfg.panelX || pointer.x > cfg.panelX + cfg.panelW ||
                 pointer.y < cfg.panelY || pointer.y > cfg.panelY + cfg.panelH) return;
             this._setLogScroll(this._logScroll + dy * 0.6);

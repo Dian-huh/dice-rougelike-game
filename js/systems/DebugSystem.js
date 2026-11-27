@@ -427,7 +427,6 @@ export const DebugSystem = {
         if (opts.speedBonus != null) hero.speedBonus = opts.speedBonus;
         if (opts.atkCount != null) hero.atkCount = opts.atkCount;
         if (opts.armorMax != null) hero.armorMax = opts.armorMax;
-        if (opts.deckCapacity != null) hero.deckCapacity = opts.deckCapacity;
         if (opts.gold != null) hero.gold = opts.gold;
 
         const deckSys = new DeckSystem(partyIds.flatMap(id => getCharacterDeck(id)));
@@ -453,6 +452,7 @@ export const DebugSystem = {
 
         gameState.team = null;
         gameState.hero = hero;
+        if (opts.deckCapacity != null) gameState.team.deckCapacity = opts.deckCapacity;
         gameState.setParty(members);
         gameState.deckSys = deckSys;
 
