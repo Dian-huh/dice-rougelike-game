@@ -7,7 +7,8 @@ import { CombatSystem } from './CombatSystem.js';
 import { MoveRunner, MOVE_HANDLERS } from './MoveRunner.js';
 import { AttackFlowSystem } from './AttackFlowSystem.js';
 import { BattleFlowSystem } from './BattleFlowSystem.js';
-
+import { SaveSystem } from './SaveSystem.js';
+import { ShopSystem } from './ShopSystem.js';
 
 // ============================================================
 // 🧪 Step 0：招式新舊對照測試工具（固定隨機種子）
@@ -784,6 +785,53 @@ export const DebugSystem = {
         deck.forEach(c => { const k = c.ownerId || '(無)'; owners[k] = (owners[k] || 0) + 1; });
         console.log('party:', gameState.party.map(m => m.id), 'team:', gameState.team, '牌組歸屬:', owners);
         return { party: gameState.party, team: gameState.team, owners };
+    },
+
+        // 🧪 取得 gameState（主控台操作用，例如 DEBUG.state().team）
+    state() { return gameState; },
+
+    // 🧪 開一輪「真正的冒險」並直接帶多人隊伍（S10 加入隊員流程完成前，用來驗收商店、存檔讀檔）
+    // DEBUG.startTestRun({ party: ['hero','swordsman'], gold: 500, deckCapacity: 15 })
+    startTestRun(opts = {}) {
+        if (!this._game) { console.error('⚠️ DebugSystem 尚未初始化'); return; }
+        const ids = (opts.party && opts.party.length > 0) ? opts.party : ['hero', 'swordsman'];
+        if (ids.some(id => !getCharacterData(id)) || new Set(ids).size !== ids.length) {
+            console.error('⚠️ party 內有不存在或重複的角色 id，可用角色:', getAllCharacterIds());
+            return;
+        }
+
+        gameState.initNewGame(ids[0]);   // 建立 team、第一位成員與其起始牌組，並清除舊存檔
+        const extras = ids.slice(1).map(id => {
+            const d = getCharacterData(id);
+            const m = JSON.parse(JSON.stringify(d));
+            gameState._restoreFunctionFields(m, d);
+            getCharacterDeck(id).forEach(card => gameState.deckSys.originalDeck.push(card));
+            return m;
+        });
+        gameState.setParty([...gameState.party, ...extras]);   // 重新綁定 team 別名
+        gameState.deckSys.init();
+
+        if (opts.gold != null) gameState.team.gold = opts.gold;
+        if (opts.deckCapacity != null) gameState.team.deckCapacity = opts.deckCapacity;
+        SaveSystem.save(gameState);
+
+        ['MainMenuScene', 'MapScene', 'BattleScene'].forEach(key => {
+            const sc = this._game.scene.getScene(key);
+            if (sc && sc.scene.isActive()) this._game.scene.stop(key);
+        });
+        this._game.scene.start('MapScene');
+        console.log(`🧪 測試冒險啟動：隊伍[${ids.join(', ')}]，金幣 ${gameState.team.gold}，牌組上限 ${gameState.team.deckCapacity}`);
+    },
+
+    // 🧪 在地圖畫面直接開休息區商店（需先 startTestRun 並選好區域）
+    // 結束後會以地圖第 1 層第 1 個節點結算，之後照常往下走
+    openShop() {
+        const scene = this._game && this._game.scene.getScene('MapScene');
+        if (!scene || !scene.scene.isActive() || !gameState.currentRegionGraph) {
+            console.error('⚠️ 請先 DEBUG.startTestRun()，並在地圖畫面選好區域後再呼叫');
+            return;
+        }
+        ShopSystem.enterRest(scene, gameState.currentRegionGraph.floors[0][0], gameState);
     },
 
     // 🧪 強制指定敵人當前招式（多人全體招式驗證用）
