@@ -10,7 +10,7 @@ const BG = {
         healMsg: (c) => `🙏 ${c.attacker.name} 發動【祈求加護】，回復 ${c.healed} 點HP！`
     }),
     thrust: () => ({ id: 'THRUST', type: 'ATTACK', value: 4, canCrit: true, statusEffect: { type: 'bleed', stacks: 2 }, effects: ['attack'], desc: '🗡️ 突刺 (造成4點傷害並給予流血2)' }),
-    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', value: 4, canCrit: true, effects: ['attack'], desc: '💫 橫掃 (造成4點傷害)' }),
+    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', scope: 'ALL', value: 4, canCrit: true, effects: ['attack'], desc: '💫 橫掃 (造成4點傷害)' }),
     ascend: () => ({
         id: 'ASCEND', type: 'BUFF', desc: '🦅 展翼 (進入飛行狀態)',
         effects: ['setFlag'], setFlag: { isFlying: true },
@@ -299,6 +299,7 @@ export const BOUNDARY_ENEMIES = {
                 this.od = this.maxOd;
                 this.ct = Math.min(this.maxCt, this.ct + 1);
                 this.lockedBeforeGroundThunder = true;
+                this.isFlying = true;
                 this.selfDamagePerTurn = 3;
                 this.maxOd = 10;
                 this.maxCt = 4;
