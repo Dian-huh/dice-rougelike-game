@@ -35,12 +35,15 @@ export class BattleFlowSystem {
         deckSys.fillHandToMax(CombatSystem.getTeamMaxMana());
 
         if (turnCount === 1) {
+            const logFn = (msg, sender) => appendLogFn(msg, sender);
+            // 成員各自的加護（守護、渾身…）
             party.filter(m => m.hp > 0).forEach(m => {
-                EffectEngine.runHook('onBattleStart', m, {
-                    log: (msg, sender) => appendLogFn(msg, sender),
-                    deckSys: deckSys
-                });
+                EffectEngine.runHook('onBattleStart', m, { log: logFn, deckSys: deckSys, team: battleCtx.team });
             });
+            // 全隊效果（戰鬥爆發）只觸發一次
+            if (battleCtx.team) {
+                EffectEngine.runHook('onBattleStart', battleCtx.team, { log: logFn, deckSys: deckSys, team: battleCtx.team });
+            }
         }
 
         appendLogFn(`--- 第 ${turnCount} 回合開始 ---`, 'system');
@@ -82,26 +85,27 @@ export class BattleFlowSystem {
     }
 
     /**
-     * 获取英雄的可用重骰次数（速度骰重骰）
+     * 获取全队剩余重骰次数（速度骰重骰）
      */
-    static getSpeedRerollsRemaining(hero) {
-        return EffectEngine.getCounterRemaining(hero, 'reroll_speed_dice');
+    static getSpeedRerollsRemaining(team) {
+        return EffectEngine.getCounterRemaining(team, 'reroll_speed_dice');
     }
 
     /**
      * 消耗一次重骰计数（速度骰）
      */
-    static consumeSpeedReroll(hero) {
-        EffectEngine.consumeCounter(hero, 'reroll_speed_dice');
+    static consumeSpeedReroll(team) {
+        EffectEngine.consumeCounter(team, 'reroll_speed_dice');
     }
 
     /**
      * 处理战斗结束后的清理
      * 返回结算数据，UI 负责显示
      */
-    static resolveBattleEnd(status, party) {
+    static resolveBattleEnd(status, party, team) {
         if (status.status === 'victory') {
             party.forEach(m => CombatSystem.resetBattleScopedStats(m));
+            CombatSystem.resetTeamBattleStats(team);
             return { victory: true, isFinalBoss: false };
         }
 

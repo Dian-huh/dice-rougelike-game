@@ -1,12 +1,15 @@
 // js/data/eventData.js
 import { REWARD_CARD_POOL } from './rewardPoolData.js';
-import { DeckSystem } from '../systems/DeckSystem.js';
+import { MIN_CARDS_PER_MEMBER } from '../systems/DeckSystem.js';
 import { UIInteractionSystem } from '../systems/UIInteractionSystem.js';
+import { CardAssignFlow } from '../systems/CardAssignFlow.js';
 
 // ------------------------------------------------------------
 // 事件寫法約定：
 //   action(hero, log, ctx)：可回傳字串，或回傳 Promise<字串>（需要等玩家操作時用 async）
-//   ctx = { scene, gameState, deckSys }
+//     - 選項標 needsMember: true 時，hero 是玩家選的成員（單人自動選定）；沒標時 hero 是隊長，不要依賴它
+//     - ctx = { scene, gameState, deckSys, team, party }；金幣一律走 ctx.team.gold
+//   requires(team, party)：選填，回傳字串＝條件不足，直接顯示該訊息、不跳選成員、不執行 action
 //   condition(hero, gameState)：選填，回傳 false 時此事件不會被抽到
 //   HP 代價一律用 pctOfMaxHp()，避免不同角色血量差距過大
 // ------------------------------------------------------------
@@ -18,16 +21,27 @@ function randInt(min, max) {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-// 開啟選卡器，回傳 Promise：選了卡 -> { idx, card }；取消 -> null
-function pickCardFromDeck(ctx, title, cancelLabel) {
+// 多人時在訊息前標明是誰；單人維持原本文字
+const who = (hero, ctx) => (ctx.party.length > 1 ? `${hero.name} ` : '');
+
+// 團隊金幣不足時的前置檢查
+const needGold = (need, msg) => (team) => ((team.gold || 0) < need ? msg : null);
+
+const ownedCount = (deck, member) => deck.filter(c => c.ownerId === member.id).length;
+
+// 開啟全隊牌組畫面選一張要移除的卡（每位成員至少保留 MIN_CARDS_PER_MEMBER 張）
+// 回傳 Promise：選了卡 -> { idx, card }；取消 -> null
+function pickCardFromTeamDeck(ctx, title, cancelLabel) {
     return new Promise(resolve => {
-        const session = UIInteractionSystem.createDeckPickerSession(
-            ctx.scene, ctx.deckSys.originalDeck, title,
-            (idx, card) => resolve({ idx, card }),
-            () => resolve(null),
+        const deck = ctx.deckSys.originalDeck;
+        UIInteractionSystem.createTeamDeckSession(ctx.scene, {
+            party: ctx.party, deck, capacity: ctx.team.deckCapacity,
+            mode: 'card', depth: 2200, title,
+            isCardEnabled: (card, m) => ownedCount(deck, m) > MIN_CARDS_PER_MEMBER,
+            onPickCard: (idx, card) => resolve({ idx, card }),
+            onCancel: () => resolve(null),
             cancelLabel
-        );
-        session.show();
+        }).show();
     });
 }
 
@@ -39,20 +53,22 @@ export const EVENT_DATABASE = [
         options: [
             {
                 text: '🩸 獻出 25% 最大血量 (至少 1 點)，基礎攻擊力 +2',
-                action: (hero) => {
+                needsMember: true,
+                action: (hero, log, ctx) => {
                     const cost = pctOfMaxHp(hero, 0.25);
                     hero.hp = Math.max(1, hero.hp - cost);
                     hero.atk += 2;
-                    return `你將鮮血滴入祭壇，體內湧現強大的力量！(HP-${cost}, 基礎攻擊力+2)`;
+                    return `你將鮮血滴入祭壇，體內湧現強大的力量！(${who(hero, ctx)}HP-${cost}, 基礎攻擊力+2)`;
                 }
             },
             {
                 text: '💰 獻出 20 金幣，回復 10 點血量',
-                action: (hero) => {
-                    if ((hero.gold || 0) < 20) return `⚠️ 金幣不足 20，祭壇毫無反應...`;
-                    hero.gold -= 20;
+                needsMember: true,
+                requires: needGold(20, `⚠️ 金幣不足 20，祭壇毫無反應...`),
+                action: (hero, log, ctx) => {
+                    ctx.team.gold -= 20;
                     hero.hp = Math.min(hero.maxHp, hero.hp + 10);
-                    return `祭壇吞下了金幣，溫暖的光芒治癒了你的傷口。(金幣-20, HP+10)`;
+                    return `祭壇吞下了金幣，溫暖的光芒治癒了你的傷口。(金幣-20, ${who(hero, ctx)}HP+10)`;
                 }
             },
             {
@@ -68,12 +84,13 @@ export const EVENT_DATABASE = [
         options: [
             {
                 text: '🎲 支付 15 金幣賭一把 (50% 爆擊增益+2 / 50% 什麼都沒拿到)',
-                action: (hero) => {
-                    if ((hero.gold || 0) < 15) return `⚠️ 金幣不足 15，賭徒不理你了。`;
-                    hero.gold -= 15;
+                needsMember: true,
+                requires: needGold(15, `⚠️ 金幣不足 15，賭徒不理你了。`),
+                action: (hero, log, ctx) => {
+                    ctx.team.gold -= 15;
                     if (Math.random() > 0.5) {
                         hero.critBonus += 2;
-                        return `🎯 運氣大爆發！你贏得了骰子對決！(爆擊增益+2)`;
+                        return `🎯 運氣大爆發！你贏得了骰子對決！(${who(hero, ctx)}爆擊增益+2)`;
                     }
                     return `💸 哎呀，你輸光了賭註... (金幣-15)`;
                 }
@@ -90,26 +107,27 @@ export const EVENT_DATABASE = [
         desc: '路邊倒著一只被遺棄的行囊，最上層擺著一袋看得見的錢，底下似乎還藏著別的東西。',
         options: [
             {
-                text: '🔍 仔細搜索 (60% 獲得 30~60 金幣 / 30% 一無所獲 / 10% 觸發陷阱，損失 20% 最大血量)',
-                action: (hero) => {
+                text: '🔍 仔細搜索 (60% 獲得 30~60 金幣 / 30% 一無所獲 / 10% 觸發陷阱，隨機一人損失 20% 最大血量)',
+                action: (hero, log, ctx) => {
                     const r = Math.random();
                     if (r < 0.6) {
                         const gold = randInt(30, 60);
-                        hero.gold = (hero.gold || 0) + gold;
+                        ctx.team.gold = (ctx.team.gold || 0) + gold;
                         return `你在行囊底層翻出了一袋錢！(金幣+${gold})`;
                     }
                     if (r < 0.9) {
                         return `你翻遍了行囊，裡面空空如也...`;
                     }
-                    const dmg = pctOfMaxHp(hero, 0.2);
-                    hero.hp = Math.max(1, hero.hp - dmg);
-                    return `💥 行囊裡藏著陷阱！(HP-${dmg})`;
+                    const victim = Phaser.Utils.Array.GetRandom(ctx.party);
+                    const dmg = pctOfMaxHp(victim, 0.2);
+                    victim.hp = Math.max(1, victim.hp - dmg);
+                    return `💥 行囊裡藏著陷阱！(${who(victim, ctx)}HP-${dmg})`;
                 }
             },
             {
                 text: '💰 直接拿走上層的錢袋 (金幣 +20)',
-                action: (hero) => {
-                    hero.gold = (hero.gold || 0) + 20;
+                action: (hero, log, ctx) => {
+                    ctx.team.gold = (ctx.team.gold || 0) + 20;
                     return `你拿走了最上面的錢袋，沒有多看其他東西。(金幣+20)`;
                 }
             },
@@ -123,30 +141,35 @@ export const EVENT_DATABASE = [
         id: 'fallen_monk',
         title: '🙏 落魄的僧侶',
         desc: '一位衣衫破舊的僧侶坐在路旁：「施主，貧僧能為你淨化行囊中的雜念，或為你祈福療傷。」',
-        condition: (hero, gameState) => !!gameState.deckSys && gameState.deckSys.originalDeck.length > 3,
+        condition: (hero, gameState) => !!gameState.deckSys &&
+            gameState.party.some(m => ownedCount(gameState.deckSys.originalDeck, m) > MIN_CARDS_PER_MEMBER),
         options: [
             {
                 text: '🗑️ 支付 25 金幣，移除牌組中的一張卡片',
+                requires: needGold(25, `⚠️ 金幣不足 25，僧侶搖了搖頭...`),
                 action: async (hero, log, ctx) => {
-                    if ((hero.gold || 0) < 25) return `⚠️ 金幣不足 25，僧侶搖了搖頭...`;
                     const deck = ctx.deckSys.originalDeck;
-                    if (deck.length <= 3) return `⚠️ 你的牌組已經太精簡，沒有能再淨化的卡片了。`;
+                    if (!ctx.party.some(m => ownedCount(deck, m) > MIN_CARDS_PER_MEMBER)) {
+                        return `⚠️ 你的牌組已經太精簡，沒有能再淨化的卡片了。`;
+                    }
 
-                    const picked = await pickCardFromDeck(ctx, '🗑️ 請選擇要移除的卡片：', '[ 🚫 改變主意了 ]');
+                    const picked = await pickCardFromTeamDeck(
+                        ctx, `🗑️ 請選擇要移除的卡片（每位成員至少保留 ${MIN_CARDS_PER_MEMBER} 張）：`, '[ 🚫 改變主意了 ]');
                     if (!picked) return `你改變了主意，僧侶微笑著目送你離開。`;
 
                     deck.splice(picked.idx, 1);
-                    hero.gold -= 25;
+                    ctx.team.gold -= 25;
                     return `僧侶為 [${picked.card.name}] 誦經淨化，這張卡從你的牌組中消失了。(金幣-25)`;
                 }
             },
             {
-                text: '🙏 請僧侶祈福，回復 30% 最大血量',
-                action: (hero) => {
+                text: '🙏 請僧侶祈福，一位成員回復 30% 最大血量',
+                needsMember: true,
+                action: (hero, log, ctx) => {
                     const heal = pctOfMaxHp(hero, 0.3);
                     const before = hero.hp;
                     hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-                    return `溫暖的光芒籠罩著你。(HP ${before} → ${hero.hp})`;
+                    return `溫暖的光芒籠罩著${ctx.party.length > 1 ? ' ' + hero.name : '你'}。(HP ${before} → ${hero.hp})`;
                 }
             },
             {
@@ -159,24 +182,26 @@ export const EVENT_DATABASE = [
         id: 'blacksmith',
         title: '⚒️ 荒野鐵匠鋪',
         desc: '一間簡陋的鐵匠鋪冒著爐火，鐵匠頭也不抬地說：「要磨刀還是強化？價錢好商量。」',
-        condition: (hero) => (hero.gold || 0) >= 30,
+        condition: (hero, gameState) => (gameState.team.gold || 0) >= 30,
         options: [
             {
-                text: '⚒️ 支付 30 金幣：基礎攻擊力 +1',
-                action: (hero) => {
-                    if ((hero.gold || 0) < 30) return `⚠️ 金幣不足 30，鐵匠冷冷地看了你一眼。`;
-                    hero.gold -= 30;
+                text: '⚒️ 支付 30 金幣：一位成員基礎攻擊力 +1',
+                needsMember: true,
+                requires: needGold(30, `⚠️ 金幣不足 30，鐵匠冷冷地看了你一眼。`),
+                action: (hero, log, ctx) => {
+                    ctx.team.gold -= 30;
                     hero.atk += 1;
-                    return `鐵匠替你磨利了武器。(金幣-30, 基礎攻擊力+1)`;
+                    return `鐵匠替${ctx.party.length > 1 ? ' ' + hero.name + ' ' : '你'}磨利了武器。(金幣-30, 基礎攻擊力+1)`;
                 }
             },
             {
-                text: '🔥 支付 50 金幣：爆擊增益 +2',
-                action: (hero) => {
-                    if ((hero.gold || 0) < 50) return `⚠️ 金幣不足 50，鐵匠冷冷地看了你一眼。`;
-                    hero.gold -= 50;
+                text: '🔥 支付 50 金幣：一位成員爆擊增益 +2',
+                needsMember: true,
+                requires: needGold(50, `⚠️ 金幣不足 50，鐵匠冷冷地看了你一眼。`),
+                action: (hero, log, ctx) => {
+                    ctx.team.gold -= 50;
                     hero.critBonus += 2;
-                    return `鐵匠替你的武器淬火強化。(金幣-50, 爆擊增益+2)`;
+                    return `鐵匠替${ctx.party.length > 1 ? ' ' + hero.name + ' ' : '你'}的武器淬火強化。(金幣-50, 爆擊增益+2)`;
                 }
             },
             {
@@ -191,32 +216,30 @@ export const EVENT_DATABASE = [
         desc: '一名風塵僕僕的旅人向你求助：「我迷路了，身上的盤纏也用完了。能給我一點錢嗎？我會用身上的東西報答你。」',
         options: [
             {
-                text: '🤝 給他 10 金幣，獲得一張隨機卡片 (牌組已滿時可選一張替換)',
+                text: '🤝 給他 10 金幣，獲得一張隨機卡片 (選擇給誰；對方牌組已滿時可選一張替換)',
+                requires: needGold(10, `⚠️ 金幣不足 10，旅人失望地離開了。`),
                 action: async (hero, log, ctx) => {
-                    if ((hero.gold || 0) < 10) return `⚠️ 金幣不足 10，旅人失望地離開了。`;
-
                     const pool = REWARD_CARD_POOL.filter(c => c.implemented !== false && !c.hidden);
                     if (pool.length === 0) return `旅人翻遍了行囊，卻什麼也拿不出來...`;
 
-                    const newCard = DeckSystem.instantiateCardDef(Phaser.Utils.Array.GetRandom(pool), hero.id);
-                    const deck = ctx.deckSys.originalDeck;
+                    const cardDef = Phaser.Utils.Array.GetRandom(pool);
+                    // 取消（選成員或替換畫面）＝婉拒謝禮，不扣金幣，牌組不變
+                    const result = await new Promise(resolve => {
+                        CardAssignFlow.run(ctx.scene, {
+                            party: ctx.party, deck: ctx.deckSys.originalDeck, capacity: ctx.team.deckCapacity,
+                            cardDefs: [cardDef], depth: 2200,
+                            onDone: (assigned) => resolve(assigned[0]),
+                            onCancel: () => resolve(null)
+                        });
+                    });
+                    if (!result) return `你婉拒了旅人的謝禮，他感激地道謝後離去。`;
 
-                    if (deck.length >= (hero.deckCapacity || Infinity)) {
-                        const picked = await pickCardFromDeck(
-                            ctx,
-                            `🎴 牌組已達上限，請選一張卡片替換為 [${newCard.name}]：`,
-                            '[ 🚫 婉拒這份謝禮 ]'
-                        );
-                        if (!picked) return `你婉拒了旅人的謝禮，他感激地道謝後離去。`;
-                        deck.splice(picked.idx, 1);
-                        deck.push(newCard);
-                        hero.gold -= 10;
-                        return `旅人贈與你 [${newCard.name}]，替換掉了 [${picked.card.name}]。(金幣-10)`;
+                    ctx.team.gold -= 10;
+                    const to = ctx.party.length > 1 ? result.member.name : '你';
+                    if (result.replaced) {
+                        return `旅人贈與${to} [${result.card.name}]，替換掉了 [${result.replaced.name}]。(金幣-10)`;
                     }
-
-                    deck.push(newCard);
-                    hero.gold -= 10;
-                    return `旅人贈與你一張卡片：[${newCard.name}]！(金幣-10)`;
+                    return `旅人贈與${to}一張卡片：[${result.card.name}]！(金幣-10)`;
                 }
             },
             {

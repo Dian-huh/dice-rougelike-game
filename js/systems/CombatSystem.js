@@ -281,27 +281,40 @@ export class CombatSystem {
         entity.rageTurns = turns;
     }
 
-        // 🟢 先發制人(onFirstAttack)：整場只觸發一次；觸發後開啟「行動視窗」，
+    
     // 同一次行動內，每隻敵人各自的第一擊都吃加成，行動結束後由呼叫端關閉視窗
+    // 🟢 S9-d：旗標與效果都掛在 team（沒有 team 時退回隊長，維持 compareMoves 的舊行為）
     static _applyFirstStrikeBonus(target, rawDmg, logCallback) {
-        const hero = this.getLead();
-        if (!hero || this.isPartyMember(target) || !(rawDmg > 0)) return rawDmg;
+        const holder = this.getTeam() || this.getLead();
+        if (!holder || this.isPartyMember(target) || !(rawDmg > 0)) return rawDmg;
 
-        const windowSet = hero._firstStrikeWindow;
-        if (windowSet ? windowSet.has(target) : hero.firstStrikeUsed) return rawDmg;
+        const windowSet = holder._firstStrikeWindow;
+        if (windowSet ? windowSet.has(target) : holder.firstStrikeUsed) return rawDmg;
 
         const bonusCtx = { log: logCallback || (() => {}), bonusTotal: 0 };
-        EffectEngine.runHook('onFirstAttack', hero, bonusCtx);
+        EffectEngine.runHook('onFirstAttack', holder, bonusCtx);
         if (bonusCtx.bonusTotal <= 0) return rawDmg;   // 沒有先發制人效果時不消耗資格
 
-        hero.firstStrikeUsed = true;
-        if (!hero._firstStrikeWindow) hero._firstStrikeWindow = new Set();
-        hero._firstStrikeWindow.add(target);
+        holder.firstStrikeUsed = true;
+        if (!holder._firstStrikeWindow) holder._firstStrikeWindow = new Set();
+        holder._firstStrikeWindow.add(target);
         return rawDmg + bonusCtx.bonusTotal;
     }
 
-    static closeFirstStrikeWindow(hero) {
-        if (hero) hero._firstStrikeWindow = null;
+    static closeFirstStrikeWindow() {
+        const holder = this.getTeam() || this.getLead();
+        if (holder) holder._firstStrikeWindow = null;
+    }
+
+    // 🟢 S9-d：團隊層級的單場戰鬥狀態（先發制人旗標、重骰次數）
+    static resetTeamBattleStats(team) {
+        if (!team) return;
+        team.firstStrikeUsed = false;
+        team._firstStrikeWindow = null;
+        ['reroll_attack_dice', 'reroll_speed_dice'].forEach(id => {
+            const entry = EffectEngine.getEntry(team, id);
+            if (entry) entry.used = 0;
+        });
     }
 
     static applyDamageToTarget(target, rawDmg, logCallback, enemies, attacker = null, opts = {}) {  // 🟢 Stage 5-6：新增 enemies / attacker 參數
@@ -809,15 +822,6 @@ export class CombatSystem {
         hero.lastPlayedCard = null;
         hero.cdActiveSkill = 0;   // 🟢 確認：主動技能冷卻為單場戰鬥性質，新戰鬥開局即可使用
 
-        hero.firstStrikeUsed = false;
-        hero._firstStrikeWindow = null;
-
-        // 🟢 併入：DICE 計數器 used 歸零（原本獨立寫在 BattleScene.create()，統一到這裡管理，
-        // 避免「單場戰鬥該清空什麼」分散在兩個地方查詢）
-        ['reroll_attack_dice', 'reroll_speed_dice'].forEach(id => {
-            const entry = EffectEngine.getEntry(hero, id);
-            if (entry) entry.used = 0;
-        });
     }
 
     // === 即時計算 Helper（方案A：不存欄位，每次讀取當下 HP 現算）===

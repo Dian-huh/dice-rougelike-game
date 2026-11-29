@@ -55,9 +55,10 @@ export class BattleSetup {
 
         // 🟢 取代：原本 hero.limitedEnemyBattlesRemaining 的直接判斷，
         //    改成呼叫 onStageQuery，由 ctx.limitedToOne 帶回決定結果
+        const fxHolder = (gameState && gameState.team) || hero;
         const hookNodeType = node.forceEnemies ? 'FORCED_BATTLE' : nodeType;
         const queryCtx = { nodeType: hookNodeType, limitedToOne: false };
-        EffectEngine.runHook('onStageQuery', hero, queryCtx);
+        EffectEngine.runHook('onStageQuery', fxHolder, queryCtx);
 
                 // 🟢 敵人成長等級：區域制下依已完成區域數；無區域上下文（舊系統/debug）維持 0
         const scaleTier = regionId ? (gameState.regionsCompleted || 0) : 0;
@@ -67,7 +68,7 @@ export class BattleSetup {
 
         // 🟢 取代：原本 hero.nextBattleEnemyHpHalved 的直接判斷，
         //    改成呼叫 onEnemiesGenerated，效果內部會自行檢查 nodeType 與消耗充能
-        EffectEngine.runHook('onEnemiesGenerated', hero, { nodeType: hookNodeType, enemies });
+        EffectEngine.runHook('onEnemiesGenerated', fxHolder, { nodeType: hookNodeType, enemies });
         
         CombatSystem.setActiveParty(party);
         CombatSystem.setActiveTeam(gameState && gameState.team);

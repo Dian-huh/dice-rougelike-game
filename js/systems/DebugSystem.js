@@ -455,6 +455,7 @@ export const DebugSystem = {
         gameState.hero = hero;
         if (opts.deckCapacity != null) gameState.team.deckCapacity = opts.deckCapacity;
         gameState.setParty(members);
+        if (Array.isArray(opts.effects)) gameState.team.activeEffects.push(...opts.effects.map(e => ({ ...e })));
         gameState.deckSys = deckSys;
 
         // 🟢 修正：game.scene.start() 不會自動停掉其他場景，
@@ -813,6 +814,7 @@ export const DebugSystem = {
 
         if (opts.gold != null) gameState.team.gold = opts.gold;
         if (opts.deckCapacity != null) gameState.team.deckCapacity = opts.deckCapacity;
+        if (Array.isArray(opts.effects)) gameState.team.activeEffects.push(...opts.effects.map(e => ({ ...e })));
         SaveSystem.save(gameState);
 
         ['MainMenuScene', 'MapScene', 'BattleScene'].forEach(key => {
@@ -832,6 +834,19 @@ export const DebugSystem = {
             return;
         }
         ShopSystem.enterRest(scene, gameState.currentRegionGraph.floors[0][0], gameState);
+    },
+
+        // 🧪 在地圖畫面直接觸發指定事件（需先 startTestRun 並選好區域）
+    // DEBUG.openEvent('abandoned_pack')；可用 id 見 EVENT_DATABASE。強制觸發時不看 condition
+    openEvent(eventId) {
+        const scene = this._game && this._game.scene.getScene('MapScene');
+        if (!scene || !scene.scene.isActive() || !gameState.currentRegionGraph) {
+            console.error('⚠️ 請先 DEBUG.startTestRun()，並在地圖畫面選好區域後再呼叫');
+            return;
+        }
+        this.forceEventId = eventId;
+        scene.showEventUI(gameState.currentRegionGraph.floors[0][0]);   // pickEvent 在這行內同步讀取
+        this.forceEventId = undefined;
     },
 
     // 🧪 強制指定敵人當前招式（多人全體招式驗證用）

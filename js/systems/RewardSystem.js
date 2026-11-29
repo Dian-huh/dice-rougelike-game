@@ -43,7 +43,7 @@ export class RewardSystem {
 
         // 🟢 修正：extraChoices 現在代表「可多選幾次」，不再撐大候選格數
         const choiceCtx = { extraChoices: 0 };
-        EffectEngine.runHook('onRewardScreenOpen', scene.hero, choiceCtx);
+        EffectEngine.runHook('onRewardScreenOpen', scene.team, choiceCtx);
         scene._rewardChoicesRemaining = 1 + choiceCtx.extraChoices;
         scene._rewardConfig = config;
         scene._rewardStageName = stageName;

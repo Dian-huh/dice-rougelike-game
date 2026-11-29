@@ -156,7 +156,7 @@ export const AttackFlowSystem = {
 
     // 共用：查詢剩餘重骰次數（目前仍掛在 ctx.hero，S9 搬到 team.activeEffects）
     _checkRerollStep(ctx, actionDice, allowReroll) {
-        const rerollsLeft = EffectEngine.getCounterRemaining(ctx.hero, 'reroll_attack_dice');
+        const rerollsLeft = EffectEngine.getCounterRemaining(ctx.team || ctx.hero, 'reroll_attack_dice');
         if (allowReroll && rerollsLeft > 0) {
             return { type: 'NEED_REROLL_CONFIRM', actionDice, rerollsLeft };
         }
@@ -165,7 +165,7 @@ export const AttackFlowSystem = {
 
     // 共用：消耗一次重骰次數、重新擲骰、寫入log，回傳新骰值
     _consumeRerollAndReroll(ctx, actionIndex) {
-        EffectEngine.consumeCounter(ctx.hero, 'reroll_attack_dice');
+        EffectEngine.consumeCounter(ctx.team || ctx.hero, 'reroll_attack_dice');
         const newDice = this._rollMainActionDice(actionIndex);
         ctx.lastActionDice = newDice;
         ctx.log(`🔄 重骰攻擊骰：新結果 [ ${newDice} ] 點`, 'system');

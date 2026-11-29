@@ -852,7 +852,7 @@ export const DICE_POOL = [
         roll: () => 1,
         desc: () => `每次戰鬥有 1 次機會重骰攻擊骰 (可疊加次數)`,
         apply: (scene) => {
-            const entry = EffectEngine.addCounterMax(scene.hero, 'reroll_attack_dice', 1);
+            const entry = EffectEngine.addCounterMax(scene.team, 'reroll_attack_dice', 1);
             scene.appendLog(`✨ 獲得【重骰攻擊骰】機會！(每場可用次數: ${entry.max})`, 'system');
         }
     },
@@ -863,7 +863,7 @@ export const DICE_POOL = [
         roll: () => 1,
         desc: () => `每次戰鬥有 1 次機會重骰速度骰 (可疊加次數)`,
         apply: (scene) => {
-            const entry = EffectEngine.addCounterMax(scene.hero, 'reroll_speed_dice', 1);
+            const entry = EffectEngine.addCounterMax(scene.team, 'reroll_speed_dice', 1);
             scene.appendLog(`✨ 獲得【重骰速度骰】機會！(每場可用次數: ${entry.max})`, 'system');
         }
     }
@@ -881,7 +881,7 @@ export const SPEEDRUN_POOL = [
         oneTime: true,
         desc: () => `下一次的一般戰鬥，敵人血量減半 (只生效一次)`,
         apply: (scene) => {
-            EffectEngine.addStacks(scene.hero, 'speedrun_halve_next_enemy_hp', 1);
+            EffectEngine.addStacks(scene.team, 'speedrun_halve_next_enemy_hp', 1);
             scene.appendLog(`✨ 下一次一般戰鬥的敵人血量將會減半！`, 'system');
         }
     },
@@ -892,7 +892,7 @@ export const SPEEDRUN_POOL = [
         oneTime: false,
         desc: () => `每次一般戰鬥的第一次攻擊傷害 +10 (永久被動)`,
         apply: (scene) => {
-            const entry = EffectEngine.addStacks(scene.hero, 'speedrun_first_strike_bonus', 1);
+            const entry = EffectEngine.addStacks(scene.team, 'speedrun_first_strike_bonus', 1);
             scene.appendLog(`✨ 獲得被動：每場一般戰鬥的第一次攻擊傷害 +${entry.stacks * 10}！`, 'system');
         }
     },
@@ -903,7 +903,7 @@ export const SPEEDRUN_POOL = [
         oneTime: true,
         desc: () => `下次戰鬥開始時，魔力額外+3，抽 2 張牌 (只生效一次)`,
         apply: (scene) => {
-            EffectEngine.addStacks(scene.hero, 'speedrun_battle_start_boost', 1);
+            EffectEngine.addStacks(scene.team, 'speedrun_battle_start_boost', 1);
             scene.appendLog(`✨ 下次戰鬥開始時，將額外獲得 3 點魔力並多抽 2 張牌！`, 'system');
         }
     },
@@ -914,7 +914,7 @@ export const SPEEDRUN_POOL = [
         oneTime: true,
         desc: () => `接下來 2 場一般戰鬥，敵人只會出現一個`,
         apply: (scene) => {
-            EffectEngine.addStacks(scene.hero, 'speedrun_limited_enemies', 2);
+            EffectEngine.addStacks(scene.team, 'speedrun_limited_enemies', 2);
             scene.appendLog(`✨ 接下來 2 場一般戰鬥，敵人只會出現一個！`, 'system');
         }
     },
@@ -925,7 +925,7 @@ export const SPEEDRUN_POOL = [
         oneTime: true,
         desc: () => `下次勝利獎勵可選數量 +1 (只生效一次)`,
         apply: (scene) => {
-            EffectEngine.addStacks(scene.hero, 'speedrun_extra_reward_choice', 1);
+            EffectEngine.addStacks(scene.team, 'speedrun_extra_reward_choice', 1);
             scene.appendLog(`✨ 下次獎勵可選數量將 +1！`, 'system');
         }
     }

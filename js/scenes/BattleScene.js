@@ -197,7 +197,10 @@ export class BattleScene extends Phaser.Scene {
         }
         if (this.isPickingTarget || this.rerollPromptContainer) return;
 
-        const effects = EffectEngine.getVisibleEffects(this.hero);
+        const teamFx = this.team
+            ? EffectEngine.getVisibleEffects(this.team).map(e => ({ ...e, statusText: `👥 全隊：${e.statusText}` }))
+            : [];
+        const effects = [...EffectEngine.getVisibleEffects(this.hero), ...teamFx];
         const container = this.add.container(0, 0).setDepth(1800);
         const overlay = fullOverlay(this, 0.9);
         const title = this.add.text(CX, Y(50), '🔱 目前持有的加護 / 被動', { fontSize: px(18), fill: '#ffcc00' }).setOrigin(0.5);
@@ -832,8 +835,7 @@ export class BattleScene extends Phaser.Scene {
         if (this.speedRerollBtn) { this.speedRerollBtn.destroy(); this.speedRerollBtn = null; }
         if (this._battleOver) return;
 
-        // 使用 BattleFlowSystem 获取剩余重骰次数
-        const rerollsLeft = BattleFlowSystem.getSpeedRerollsRemaining(this.hero);
+        const rerollsLeft = BattleFlowSystem.getSpeedRerollsRemaining(this.team);
         if (rerollsLeft <= 0) return;
 
         this.speedRerollBtn = this.add.text(L.speedRerollBtn.x, L.speedRerollBtn.y, `[ 🔄 重骰速度骰 (剩餘${rerollsLeft}次) ]`, {
@@ -841,11 +843,14 @@ export class BattleScene extends Phaser.Scene {
         }).setInteractive({ useHandCursor: true })
         .on('pointerdown', () => {
             if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
-            BattleFlowSystem.consumeSpeedReroll(this.hero);
-            const lead = CombatSystem.getLead();
-            lead.speedRoll = Phaser.Math.Between(1, 6);
-            this.battleCtx.playerSpeedDice = CombatSystem.getMemberSpeed(lead);
-            this.appendLog(`🔄 重骰速度骰：新結果 [ ${this.battleCtx.playerSpeedDice} ]`, 'system');
+            BattleFlowSystem.consumeSpeedReroll(this.team);
+            const alive = this.party.filter(m => m.hp > 0);
+            alive.forEach(m => { m.speedRoll = Phaser.Math.Between(1, 6); });
+            this.battleCtx.playerSpeedDice = CombatSystem.getMemberSpeed(CombatSystem.getLead());
+            const result = alive.length > 1
+                ? alive.map(m => `${m.name}[${CombatSystem.getMemberSpeed(m)}]`).join(' ')
+                : `[ ${this.battleCtx.playerSpeedDice} ]`;
+            this.appendLog(`🔄 重骰速度骰：${alive.length > 1 ? '全員重擲，' : ''}新結果 ${result}`, 'system');
             this.renderSpeedRerollButton();
             this.updateUI();
         });
@@ -1132,7 +1137,7 @@ export class BattleScene extends Phaser.Scene {
             this.appendLog(`🎉 區域內所有敵人已被全數擊敗！戰鬥獲勝！`, 'system');
 
             // 清理战斗作用域的临时统计
-            BattleFlowSystem.resolveBattleEnd(status, this.party);
+            BattleFlowSystem.resolveBattleEnd(status, this.party, this.team);
             this._settleParty();
 
             // 销毁交互 UI

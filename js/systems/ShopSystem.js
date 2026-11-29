@@ -1,5 +1,5 @@
 import { REWARD_CARD_POOL, BLESSING_POOL, STAT_POOL } from '../data/rewardPoolData.js';
-import { DeckSystem } from './DeckSystem.js';
+import { DeckSystem, MIN_CARDS_PER_MEMBER } from './DeckSystem.js';
 import { EffectEngine } from './EffectEngine.js';
 import { UIInteractionSystem } from './UIInteractionSystem.js';
 import { SaveSystem } from './SaveSystem.js';
@@ -17,7 +17,7 @@ const SHOP_PRICES = {
 };
 const PRICE_STEP = 10;
 const CARD_REFRESH_BASE_PRICE = 10;
-const MIN_CARDS_PER_MEMBER = 3;
+
 
 function pickDistinct(pool, count) {
     const available = pool.filter(item => item.implemented !== false && !item.hidden);

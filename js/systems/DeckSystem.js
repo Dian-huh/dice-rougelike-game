@@ -1,3 +1,5 @@
+export const MIN_CARDS_PER_MEMBER = 3;
+
 export class DeckSystem {
     constructor(initialDeck) {
         this.originalDeck = [...initialDeck];

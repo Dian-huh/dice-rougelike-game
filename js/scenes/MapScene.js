@@ -8,6 +8,7 @@ import { TutorialSystem } from '../systems/TutorialSystem.js';
 import { ShopSystem } from '../systems/ShopSystem.js';
 import { ENEMY_DATABASE } from '../data/enemyData.js';
 import { fullOverlay, CX, GAME_W, GAME_H, X, Y, S, px } from '../config/layout.js';
+import { UIInteractionSystem } from '../systems/UIInteractionSystem.js';
 
 const enemyName = (id) => (ENEMY_DATABASE[id] && ENEMY_DATABASE[id].name) || id;
 const regionEnemyDisplayName = (regionDef, enemyKey, displayNameKey) =>
@@ -442,7 +443,7 @@ export class MapScene extends Phaser.Scene {
         this._pendingEventNode = node;
         const eventDef = this.pickEvent();
         gameState.recordSeenEvent(eventDef.id);   // 🟢 記錄遇過的事件，供日後連貫事件使用
-        const ctx = { scene: this, gameState, deckSys: gameState.deckSys };
+        const ctx = { scene: this, gameState, deckSys: gameState.deckSys, team: gameState.team, party: gameState.party };
 
         const container = this.add.container(0, 0).setDepth(2000);
         const overlay = fullOverlay(this, 0.92);
@@ -462,16 +463,38 @@ export class MapScene extends Phaser.Scene {
             }).setOrigin(0.5)
               .setInteractive({ useHandCursor: true })
               .on('pointerdown', () => {
-                  // 選完之後所有選項按鈕失效，避免連點觸發多次效果
-                  optionTexts.forEach(t => { t.disableInteractive(); });
+                  const lockOptions = () => optionTexts.forEach(t => { t.disableInteractive(); });
 
-                  // action 可回傳字串或 Promise（需要玩家額外操作的事件，例如選卡）
-                  Promise.resolve(option.action(gameState.hero, () => {}, ctx))
-                      .then(resultMsg => this.showEventResult(container, resultMsg))
-                      .catch(err => {
-                          console.error(`⚠️ 事件 [${eventDef.id}] 執行錯誤：`, err);
-                          this.showEventResult(container, '事件發生了意外，你繼續前進。');
-                      });
+                  // 前置條件不足（例如金幣不夠）：直接顯示訊息，不跳選成員
+                  const fail = (typeof option.requires === 'function') ? option.requires(gameState.team, gameState.party) : null;
+                  if (fail) {
+                      lockOptions();
+                      this.showEventResult(container, fail);
+                      return;
+                  }
+
+                  const run = (member) => {
+                      // 選完之後所有選項按鈕失效，避免連點觸發多次效果
+                      lockOptions();
+                      // action 可回傳字串或 Promise（需要玩家額外操作的事件，例如選卡）
+                      Promise.resolve(option.action(member, () => {}, ctx))
+                          .then(resultMsg => this.showEventResult(container, resultMsg))
+                          .catch(err => {
+                              console.error(`⚠️ 事件 [${eventDef.id}] 執行錯誤：`, err);
+                              this.showEventResult(container, '事件發生了意外，你繼續前進。');
+                          });
+                  };
+
+                  // 需要成員的選項：多人時先選；取消則回到選項畫面，什麼都沒發生
+                  if (option.needsMember && gameState.party.length > 1) {
+                      UIInteractionSystem.createAllyPickerSession(
+                          this, gameState.party, `${eventDef.title}：請選擇一位成員`,
+                          run, () => {},
+                          { center: true, overlay: true, depth: 2100 }
+                      ).show();
+                      return;
+                  }
+                  run(gameState.party[0]);
               });
 
             container.add(btn);
