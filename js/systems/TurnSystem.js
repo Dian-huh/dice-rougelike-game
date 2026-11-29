@@ -16,7 +16,7 @@ export class TurnSystem {
                 const who = members.length > 1 ? `${hero.name} ` : '';
                 log(`🛡️ [開局被動發動] ${who}獲得 ${hero.startBlock} 點格擋！`, 'system');
             }
-            EffectEngine.runHook('onTurnStart', hero, { log });
+            EffectEngine.runHook('onTurnStart', hero, { log, team: CombatSystem.getTeam() });
         });
 
         enemies.forEach(enemy => {

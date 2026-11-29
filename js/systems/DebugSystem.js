@@ -422,13 +422,11 @@ export const DebugSystem = {
         if (opts.maxHp != null) hero.maxHp = opts.maxHp;
         hero.hp = opts.hp != null ? opts.hp : hero.maxHp;
         if (opts.maxMana != null) hero.maxMana = opts.maxMana;
-        if (opts.mana != null) hero.mana = opts.mana;
         if (opts.atk != null) hero.atk = opts.atk;
         if (opts.critBonus != null) hero.critBonus = opts.critBonus;
         if (opts.speedBonus != null) hero.speedBonus = opts.speedBonus;
         if (opts.atkCount != null) hero.atkCount = opts.atkCount;
         if (opts.armorMax != null) hero.armorMax = opts.armorMax;
-        if (opts.gold != null) hero.gold = opts.gold;
 
         const deckSys = new DeckSystem(partyIds.flatMap(id => getCharacterDeck(id)));
         const members = [hero, ...partyIds.slice(1).map(id => {
@@ -453,6 +451,8 @@ export const DebugSystem = {
 
         gameState.team = null;
         gameState.hero = hero;
+        if (opts.gold != null) gameState.team.gold = opts.gold;
+        if (opts.mana != null) gameState.team.mana = opts.mana;
         if (opts.deckCapacity != null) gameState.team.deckCapacity = opts.deckCapacity;
         gameState.setParty(members);
         if (Array.isArray(opts.effects)) gameState.team.activeEffects.push(...opts.effects.map(e => ({ ...e })));

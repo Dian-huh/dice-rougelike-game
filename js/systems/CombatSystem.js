@@ -311,6 +311,7 @@ export class CombatSystem {
         if (!team) return;
         team.firstStrikeUsed = false;
         team._firstStrikeWindow = null;
+        team.lastPlayedCard = null;
         ['reroll_attack_dice', 'reroll_speed_dice'].forEach(id => {
             const entry = EffectEngine.getEntry(team, id);
             if (entry) entry.used = 0;
@@ -819,7 +820,7 @@ export class CombatSystem {
         hero.poisonTurns = 0;
         hero.isPressured = false;
         hero.overrideDice = null;
-        hero.lastPlayedCard = null;
+        if (!this.getTeam() && hero.lastPlayedCard !== undefined) hero.lastPlayedCard = null;
         hero.cdActiveSkill = 0;   // 🟢 確認：主動技能冷卻為單場戰鬥性質，新戰鬥開局即可使用
 
     }
@@ -830,12 +831,13 @@ export class CombatSystem {
     // 🟢 實際盜取 = min(持有金幣, 數量)，記入 thief.stolenGold（被擊殺時返還一半）
     static stealGold(thief, victim, amount, logCallback) {
         const safeLog = typeof logCallback === 'function' ? logCallback : console.log;
-        const actual = Math.min(victim.gold || 0, amount || 0);
+        const holder = this.getTeam() || victim;
+        const actual = Math.min(holder.gold || 0, amount || 0);
         if (actual <= 0) {
             safeLog(`💰 ${thief.name} 想搶劫，但你身上沒有金幣可搶！`);
             return;
         }
-        victim.gold -= actual;
+        holder.gold -= actual;
         thief.stolenGold = (thief.stolenGold || 0) + actual;
         safeLog(`💰 ${thief.name} 搶走了你 ${actual} 金幣！`);
     }

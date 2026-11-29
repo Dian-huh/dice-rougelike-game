@@ -181,6 +181,7 @@ export class MapScene extends Phaser.Scene {
         const graph = gameState.currentRegionGraph;
         const regionDef = getRegionData(gameState.currentRegionId);
         const hero = gameState.hero;
+        const team = gameState.team || hero;
         const V = MAP.view;
 
         const container = this.add.container(0, 0);
@@ -192,7 +193,7 @@ export class MapScene extends Phaser.Scene {
         const title = this.add.text(40, 16, `${regionDef ? regionDef.name : '區域'}　區域 ${gameState.regionsCompleted + 1}/${gameState.regionsPerRun}${gameState.currentRegionIsFinal ? '　👑 本輪壓軸' : ''}`, {
             fontSize: px(15), fill: '#ffcc00'
         });
-        const stats = this.add.text(40, 58, `❤️ HP ${hero.hp}/${hero.maxHp}　💰 金幣 ${hero.gold || 0}`, {
+        const stats = this.add.text(40, 58, `❤️ HP ${hero.hp}/${hero.maxHp}　💰 金幣 ${team.gold || 0}`, {
             fontSize: px(13), fill: '#4efa7b'
         });
         container.add([title, stats]);

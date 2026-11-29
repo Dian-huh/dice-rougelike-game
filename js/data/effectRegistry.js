@@ -65,9 +65,10 @@ export const EFFECT_REGISTRY = {
             const dmg = 3 * entry.stacks;
             const manaGain = entry.stacks;
             if (hero.hp - dmg > 0) {
+                const pool = ctx.team || hero;
                 hero.hp -= dmg;
-                hero.mana += manaGain;
-                ctx.log(`👑 [加護:暴君] 血量-${dmg}，魔力+${manaGain} (現魔力 ${hero.mana})`, 'system');
+                pool.mana += manaGain;
+                ctx.log(`👑 [加護:暴君] 血量-${dmg}，魔力+${manaGain} (現魔力 ${pool.mana})`, 'system');
             } else {
                 ctx.log(`👑 [加護:暴君] 血量不足以承受代價，本回合效果未發動`, 'system');
             }
@@ -328,7 +329,8 @@ export const EFFECT_REGISTRY = {
         // ctx = { log, deckSys }
         onBattleStart: (hero, entry, ctx) => {
             if (entry.stacks <= 0) return;
-            hero.mana += 3;
+            const pool = ctx.team || hero;
+            pool.mana += 3;
             ctx.deckSys.drawCard();
             ctx.deckSys.drawCard();
             entry.stacks -= 1; // 消耗1次充能

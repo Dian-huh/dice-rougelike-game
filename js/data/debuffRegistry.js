@@ -27,10 +27,12 @@ export const DEBUFF_REGISTRY = {
             entity.hp = Math.max(0, entity.hp - dmg);
             ctx.log(`⚡ [電擊] ${entity.name} 受到 ${dmg} 點傷害！`, 'system');
 
-            if (entity.mana !== undefined) {
-                const before = entity.mana;
-                entity.mana = Math.max(0, entity.mana - entry.stacks);
-                ctx.log(`⚡ [電擊] 魔力 -${entry.stacks} (${before} → ${entity.mana})`, 'system');
+            const isMember = entity.maxMana !== undefined;
+            if (isMember && (ctx.team || entity.mana !== undefined)) {
+                const pool = ctx.team || entity;
+                const before = pool.mana || 0;
+                pool.mana = Math.max(0, before - entry.stacks);
+                ctx.log(`⚡ [電擊] 魔力 -${entry.stacks} (${before} → ${pool.mana})`, 'system');
             } else if (entity.maxCt > 0) {
                 const before = entity.ct || 0;
                 entity.ct = Math.max(0, before - entry.stacks);

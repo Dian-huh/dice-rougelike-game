@@ -1206,7 +1206,8 @@ export class BattleScene extends Phaser.Scene {
         this.add.text(CX, Y(200), '🏆 恭喜通關！', { fontSize: px(32), fill: '#ffcc00' }).setOrigin(0.5).setDepth(3001);
         const bossName = (this.enemies && this.enemies[0] && this.enemies[0].name) || '最終首領';
         this.add.text(CX, Y(250), `你成功擊敗了${bossName}，拯救了世界！`, { fontSize: px(16), fill: '#cccccc' }).setOrigin(0.5).setDepth(3001);
-        this.add.text(CX, Y(290), `💰 最終金幣：${this.hero.gold || 0}　❤️ 剩餘 HP：${this.hero.hp}/${this.hero.maxHp}`, { fontSize: px(14), fill: '#4efa7b' }).setOrigin(0.5).setDepth(3001);
+        const finalGold = (this.team || this.hero).gold || 0;
+        this.add.text(CX, Y(290), `💰 最終金幣：${finalGold}　❤️ 剩餘 HP：${this.hero.hp}/${this.hero.maxHp}`, { fontSize: px(14), fill: '#4efa7b' }).setOrigin(0.5).setDepth(3001);
 
         this.add.text(CX, Y(360), '[ 🔄 開始新的旅程 ]', {
             fontSize: px(18), fill: '#00ffaa', backgroundColor: '#222', padding: { x: S(14), y: S(8) }
@@ -1279,13 +1280,15 @@ export class BattleScene extends Phaser.Scene {
         const effArmorMax = CombatSystem.getEffectiveArmorMax(this.hero);
         
 
+        const teamGold = (this.team || this.hero).gold || 0;
+        const teamMana = (this.team || this.hero).mana || 0;
         const partyLine = this.party.length > 1
             ? '\n隊伍：' + this.party.map(m => `${m.hp > 0 ? '' : '💀'}${m.name} ${m.hp}/${m.maxHp}`).join(' | ')
             : '';
         this.heroText.setText(
-            `[ 🛡️ ${this.hero.name} ]  💰 金幣: ${this.hero.gold || 0}${passivesText}${statusText}\n` +
+            `[ 🛡️ ${this.hero.name} ]  💰 金幣: ${teamGold}${passivesText}${statusText}\n` +
             `HP: ${this.hero.hp}/${this.hero.maxHp} | 格擋: ${this.hero.block} | 閃避: ${this.hero.dodgeCount || 0} 次\n` +
-            `魔力: ${this.hero.mana}/${CombatSystem.getTeamMaxMana()} | 攻擊力: ${effAtk}\n` +
+            `魔力: ${teamMana}/${CombatSystem.getTeamMaxMana()} | 攻擊力: ${effAtk}\n` +
             `爆擊增益: +${effCrit} | 回復量: x${this.hero.healRatio + this.hero.battleHealBonus}\n` +
             `護甲值: ${Math.max(0, effArmorMax - (this.hero.armorHits || 0))}/${effArmorMax} ${this.hero.isVulnerable ? '⚠️(破防中!)' : ''}\n` +
             `主動技能 CD: ${this.hero.cdActiveSkill} 回合` + partyLine

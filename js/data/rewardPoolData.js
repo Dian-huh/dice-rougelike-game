@@ -327,7 +327,8 @@ const BASE_REWARD_CARDS = [
         desc: '消耗金幣，每 50 塊對隨機單體造成一次 5 點傷害 (最多消耗 500 金幣)',
         implemented: true,   // 🟢 Stage 5-3
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            const availableGold = Math.min(hero.gold || 0, 500);
+            const team = combatSys.getTeam() || hero;
+            const availableGold = Math.min(team.gold || 0, 500);
             const spend = Math.floor(availableGold / 50) * 50;
 
             if (spend <= 0) {
@@ -335,7 +336,7 @@ const BASE_REWARD_CARDS = [
                 return;
             }
 
-            hero.gold -= spend;
+            team.gold -= spend;
             const hitCount = spend / 50;
             log(`💰 效果發動：花費 ${spend} 金幣，對隨機目標發動 ${hitCount} 次 5 點傷害！`);
 
@@ -356,7 +357,8 @@ const BASE_REWARD_CARDS = [
         desc: '獲得 50 金幣，抽 1 張牌',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            hero.gold = (hero.gold || 0) + 50;
+            const team = combatSys.getTeam() || hero;
+            team.gold = (team.gold || 0) + 50;
             deckSys.drawCard();
             log(`💰 效果發動：獲得 50 金幣，抽 1 張牌`);
         }
@@ -459,7 +461,8 @@ const BASE_REWARD_CARDS = [
         desc: '此卡效果變成與上一張打出卡片相同',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            const source = hero.lastPlayedCard;
+            const team = combatSys.getTeam() || hero;
+            const source = team.lastPlayedCard;
 
             if (!source) {
                 log(`🎭 效果發動：本場尚未打出過其他卡片，贗品沒有可複製的對象`);
@@ -640,11 +643,12 @@ const BASE_REWARD_CARDS = [
         desc: '消耗40金幣，本回合速度+10',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            if ((hero.gold || 0) < 40) {
+            const team = combatSys.getTeam() || hero;
+            if ((team.gold || 0) < 40) {
                 log(`💸 效果發動：金幣不足40，賄絡失敗`);
                 return;
             }
-            hero.gold -= 40;
+            team.gold -= 40;
             hero.turnSpeedBonus = (hero.turnSpeedBonus || 0) + 10;
             log(`💰 效果發動：花費40金幣，本回合速度+10`);
         }
@@ -655,7 +659,8 @@ const BASE_REWARD_CARDS = [
         desc: '獲得當前金幣量10%的格擋',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            const block = Math.floor((hero.gold || 0) * 0.1);
+            const team = combatSys.getTeam() || hero;
+            const block = Math.floor((team.gold || 0) * 0.1);
             hero.block += block;
             log(`🛡️ 效果發動：依當前金幣獲得 ${block} 點格擋`);
         }
@@ -679,8 +684,9 @@ const BASE_REWARD_CARDS = [
         desc: '扣除3點血量，獲得3點魔力',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
+            const team = combatSys.getTeam() || hero;
             hero.hp = Math.max(1, hero.hp - 3);
-            hero.mana += 3;
+            team.mana += 3;
             log(`🩸 效果發動：扣除3點血量，獲得3點魔力`);
         }
     },
@@ -702,10 +708,11 @@ const BASE_REWARD_CARDS = [
         desc: '扣除3點血量，抽2，獲得1點魔力',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
+            const team = combatSys.getTeam() || hero;
             hero.hp = Math.max(1, hero.hp - 3);
             deckSys.drawCard();
             deckSys.drawCard();
-            hero.mana += 1;
+            team.mana += 1;
             log(`⚖️ 效果發動：扣除3點血量，抽2張牌，獲得1點魔力`);
         }
     },
@@ -742,8 +749,9 @@ const BASE_REWARD_CARDS = [
         desc: '消耗所有金幣，抽取所有帶「金幣」詞條的卡片，並使其本回合變為0費，此回合每使用一張金幣卡獲得20金幣',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            const spent = hero.gold || 0;
-            hero.gold = 0;
+            const team = combatSys.getTeam() || hero;
+            const spent = team.gold || 0;
+            team.gold = 0;
             hero.freeGoldCardsThisTurn = true;
             let drawnCount = 0, card;
             while ((card = deckSys.drawCardByTag('金幣'))) {

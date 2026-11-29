@@ -55,7 +55,7 @@ export const SWORDSMAN_DATA = {
     hp: 8, maxHp: 8,
     atk: 5,
     critBonus: 2,
-    mana: 2, maxMana: 2,
+    maxMana: 2,
     healRatio: 1,
     speedBonus: 2,
     atkCount: 2,

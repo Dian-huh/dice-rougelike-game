@@ -6,7 +6,7 @@ import { SaveSystem } from '../systems/SaveSystem.js';
 
 export function createTeam(seed = {}) {
     return {
-        gold: seed.gold ?? 0,
+        gold: seed.gold ?? 50,
         goldGainBonus: seed.goldGainBonus ?? 0,
         rewardCounts: seed.rewardCounts ? { ...seed.rewardCounts } : { STAT: 0, BLESSING: 0, CARD: 0 },
         manaBonus: 0,
@@ -15,16 +15,6 @@ export function createTeam(seed = {}) {
         lastPlayedCard: null,
         activeEffects: []
     };
-}
-
-// 過渡期別名：成員的 gold/goldGainBonus/rewardCounts 讀寫都導向 team（S9 前逐步改成直接用 team.*，屆時刪除）
-const TEAM_ALIAS_FIELDS = ['gold', 'goldGainBonus', 'rewardCounts', 'mana', 'lastPlayedCard'];
-function bindTeamFields(member, team) {
-    TEAM_ALIAS_FIELDS.forEach(k => Object.defineProperty(member, k, {
-        get: () => team[k],
-        set: (v) => { team[k] = v; },
-        enumerable: true, configurable: true
-    }));
 }
 
 export const gameState = {
@@ -41,7 +31,6 @@ export const gameState = {
 
     setParty(members) {
         this.party = members;
-        members.forEach(m => bindTeamFields(m, this.team));
     },
 
     // 戰後結算：死亡成員永久離隊，其卡片自永久牌組移除；就地修改 party 陣列

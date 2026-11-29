@@ -27,8 +27,9 @@ export class CardPlaySystem {
         }
 
         const { cost: effCost } = CombatSystem.getDisplayCost(card, hero, battleCtx);
+        const pool = battleCtx.team || hero;
 
-        if (hero.mana < effCost) {
+        if (pool.mana < effCost) {
             return { valid: false, reason: `⚠️ 魔力不足，無法使用 [${card.name}]` };
         }
 
@@ -80,18 +81,19 @@ export class CardPlaySystem {
      */
     static finalizeCardPlay(deckSys, hero, card, index, target, battleCtx, appendLogFn, scene = null) {
         CombatSystem.setActingMember(hero);   // hero ＝ 持有者：擊殺歸屬、凍傷來源都算在他身上
+        const pool = battleCtx.team || hero;
         const { cost: effCost, isFreeFirstCard } = CombatSystem.getDisplayCost(card, hero, battleCtx);
 
         // 标记已使用第一张卡（用于收集被动检查）
         battleCtx.firstCardPlayedThisBattle = true;
 
         // 消耗资源
-        hero.mana -= effCost;
+        pool.mana -= effCost;
         deckSys.playCard(index);
 
         // 🟢 利滾利效果生效中：每使用一張金幣詞條卡額外獲得20金幣
         if (hero.freeGoldCardsThisTurn && card.tags && card.tags.includes('金幣')) {
-            hero.gold = (hero.gold || 0) + 20;
+            pool.gold = (pool.gold || 0) + 20;
             appendLogFn(`💰 [利滾利] 使用金幣卡，額外獲得 20 金幣！`, 'player');
         }
 
@@ -124,7 +126,7 @@ export class CardPlaySystem {
         CombatSystem.closeFirstStrikeWindow(hero);   // 🟢 這次出牌結束，關閉先發制人視窗
 
         // 记录最后使用的卡牌（某些效果可能需要）
-        hero.lastPlayedCard = card;
+        pool.lastPlayedCard = card;
         CombatSystem.setActingMember(null);
     }
 

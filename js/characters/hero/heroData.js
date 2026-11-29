@@ -8,7 +8,7 @@ export const HERO_DATA = {
     hp: 20, maxHp: 20,
     atk: 3,
     critBonus: 2,
-    mana: 3, maxMana: 3,
+    maxMana: 3,
     healRatio: 1,
     speedBonus: 0,
     atkCount: 1,
