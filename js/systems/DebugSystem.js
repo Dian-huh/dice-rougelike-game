@@ -779,13 +779,24 @@ export const DebugSystem = {
         return rows;
     },
 
-    // 🧪 查看隊伍 / team / 牌組歸屬（隊伍系統開發用；owners 若出現「(無)」代表有卡片漏帶 ownerId）
     inspectParty() {
         const deck = gameState.deckSys ? gameState.deckSys.originalDeck : [];
         const owners = {};
         deck.forEach(c => { const k = c.ownerId || '(無)'; owners[k] = (owners[k] || 0) + 1; });
-        console.log('party:', gameState.party.map(m => m.id), 'team:', gameState.team, '牌組歸屬:', owners);
-        return { party: gameState.party, team: gameState.team, owners };
+        const reserve = gameState.reserve.map(r => `${r.member.id}(${r.cards.length}張, HP ${r.member.hp}/${r.member.maxHp})`);
+        console.log('party:', gameState.party.map(m => m.id), '後備:', reserve, 'team:', gameState.team, '牌組歸屬:', owners);
+        return { party: gameState.party, reserve: gameState.reserve, team: gameState.team, owners };
+    },
+
+    // 🧪 直接招募（跳過畫面）：DEBUG.recruit('swordsman')；隊伍已滿時第二個參數填被替換者 id
+    recruit(characterId, replaceId = null) {
+        if (!gameState.hero) { console.error('⚠️ 請先開始一局遊戲'); return null; }
+        const r = gameState.joinMember(characterId, replaceId);
+        if (r) {
+            SaveSystem.save(gameState);
+            console.log(`🧪 ${r.returning ? '回歸' : '加入'}：${r.member.id}${r.replaced ? `，替換 ${r.replaced.id}` : ''}`);
+        }
+        return r;
     },
 
         // 🧪 取得 gameState（主控台操作用，例如 DEBUG.state().team）
@@ -834,6 +845,16 @@ export const DebugSystem = {
             return;
         }
         ShopSystem.enterRest(scene, gameState.currentRegionGraph.floors[0][0], gameState);
+    },
+
+    // 🧪 在地圖畫面直接走招募節點流程（需先 startTestRun 並選好區域）
+    openRecruit() {
+        const scene = this._game && this._game.scene.getScene('MapScene');
+        if (!scene || !scene.scene.isActive() || !gameState.currentRegionGraph) {
+            console.error('⚠️ 請先 DEBUG.startTestRun()，並在地圖畫面選好區域後再呼叫');
+            return;
+        }
+        scene.openRecruit(gameState.currentRegionGraph.floors[0][0]);
     },
 
         // 🧪 在地圖畫面直接觸發指定事件（需先 startTestRun 並選好區域）

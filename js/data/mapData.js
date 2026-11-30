@@ -16,5 +16,9 @@ export const NODE_TYPES = {
     BATTLE_FINAL: {
         id: 'BATTLE_FINAL', name: '👑 區域最終戰', color: '#ff00ff',
         onEnter: (scene, node) => scene.scene.start('BattleScene', { node })
+    },
+    RECRUIT: {
+        id: 'RECRUIT', name: '🤝 招募同伴', color: '#66ccff',
+        onEnter: (scene, node) => scene.openRecruit(node)
     }
 };

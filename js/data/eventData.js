@@ -3,6 +3,8 @@ import { REWARD_CARD_POOL } from './rewardPoolData.js';
 import { MIN_CARDS_PER_MEMBER } from '../systems/DeckSystem.js';
 import { UIInteractionSystem } from '../systems/UIInteractionSystem.js';
 import { CardAssignFlow } from '../systems/CardAssignFlow.js';
+import { getAllCharacterIds, getCharacterData } from '../characters/characterRegistry.js';
+import { RecruitFlow } from '../systems/RecruitFlow.js';
 
 // ------------------------------------------------------------
 // 事件寫法約定：
@@ -44,6 +46,32 @@ function pickCardFromTeamDeck(ctx, title, cancelLabel) {
         }).show();
     });
 }
+
+// 依角色登記表為每位角色自動生成一個招募事件（該角色已在隊伍時不會被抽到）
+const recruitEvent = (characterId) => {
+    const data = getCharacterData(characterId);
+    return {
+        id: `recruit_${characterId}`,
+        title: `🤝 流浪的冒險者：${data.name}`,
+        desc: `路邊遇見一位獨自旅行的冒險者——${data.name}。\n${data.description}\n對方似乎願意結伴同行。`,
+        condition: (hero, gs) => !gs.party.some(m => m.id === characterId),
+        options: [
+            {
+                text: '👥 上前交談，看看對方的狀況',
+                action: async (hero, log, ctx) => {
+                    const result = await new Promise(resolve => RecruitFlow.run(ctx.scene, {
+                        onlyId: characterId, showResult: false, onDone: resolve
+                    }));
+                    return result.joined ? RecruitFlow.describeJoin(result.joined) : `你向對方點頭致意，各自上路。`;
+                }
+            },
+            {
+                text: '🚶 默默離開',
+                action: () => `你沒有上前搭話，繼續趕路。`
+            }
+        ]
+    };
+};
 
 export const EVENT_DATABASE = [
     {
@@ -247,5 +275,7 @@ export const EVENT_DATABASE = [
                 action: () => `你沒有停下腳步，旅人的身影漸漸消失在身後。`
             }
         ]
-    }
+    },
+
+    ...getAllCharacterIds().map(recruitEvent)
 ];

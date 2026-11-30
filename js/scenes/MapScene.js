@@ -9,6 +9,7 @@ import { ShopSystem } from '../systems/ShopSystem.js';
 import { ENEMY_DATABASE } from '../data/enemyData.js';
 import { fullOverlay, CX, GAME_W, GAME_H, X, Y, S, px } from '../config/layout.js';
 import { UIInteractionSystem } from '../systems/UIInteractionSystem.js';
+import { RecruitFlow } from '../systems/RecruitFlow.js';
 
 const enemyName = (id) => (ENEMY_DATABASE[id] && ENEMY_DATABASE[id].name) || id;
 const regionEnemyDisplayName = (regionDef, enemyKey, displayNameKey) =>
@@ -421,6 +422,10 @@ export class MapScene extends Phaser.Scene {
 
     openRestArea(node, state) {
         ShopSystem.enterRest(this, node, state);
+    }
+
+    openRecruit(node) {
+        RecruitFlow.run(this, { onDone: () => this.afterNodeCompleted(node) });
     }
 
     // ============================================================

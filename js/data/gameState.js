@@ -1,5 +1,5 @@
 // js/data/gameState.js
-import { getCharacterData, getCharacterDeck } from '../characters/characterRegistry.js';
+import { getCharacterData, getCharacterDeck, getAllCharacterIds } from '../characters/characterRegistry.js';
 import { getRegionData, getAllRegionIds, generateRegionGraph } from './regionRegistry.js';
 import { DeckSystem } from '../systems/DeckSystem.js';
 import { SaveSystem } from '../systems/SaveSystem.js';
@@ -43,6 +43,71 @@ export const gameState = {
         return dead;
     },
 
+        // ===== S10：招募與後備 =====
+    maxPartySize: 3,
+    reserve: [],   // 後備名單：因「替換」離隊的成員 [{ member, cards }]；日後重新招募保留狀態與卡片（陣亡者不進後備）
+
+    // 候選人：登記表中不在目前隊伍的角色；後備中的角色帶 entry（回歸者）
+    getRecruitCandidates() {
+        const inParty = new Set(this.party.map(m => m.id));
+        return getAllCharacterIds()
+            .filter(id => !inParty.has(id))
+            .map(id => {
+                const entry = this.reserve.find(r => r.member.id === id) || null;
+                return { id, data: getCharacterData(id), returning: !!entry, entry };
+            });
+    },
+
+    // 加入隊伍。隊伍已滿時必須指定 replaceId（被替換者進入後備，名下卡片隨他保存）
+    // 回傳 { member, returning, replaced }；失敗回傳 null
+    joinMember(characterId, replaceId = null) {
+        if (!this.deckSys) { console.error('⚠️ joinMember：目前沒有牌組（尚未開局）'); return null; }
+        if (!getCharacterData(characterId)) { console.error(`⚠️ 找不到角色 id=${characterId}`); return null; }
+        if (this.party.some(m => m.id === characterId)) { console.error(`⚠️ ${characterId} 已在隊伍中`); return null; }
+
+        const deck = this.deckSys.originalDeck;
+        const full = this.party.length >= this.maxPartySize;
+        const slot = full ? this.party.findIndex(m => m.id === replaceId) : this.party.length;
+        if (slot === -1) { console.error('⚠️ 隊伍已滿，必須指定要替換的成員'); return null; }
+
+        // 1. 離隊者：名下卡片自牌組抽出，連同本人放進後備
+        let replaced = null;
+        if (full) {
+            replaced = this.party[slot];
+            const cards = [];
+            for (let i = deck.length - 1; i >= 0; i--) {
+                if (deck[i].ownerId === replaced.id) cards.unshift(deck.splice(i, 1)[0]);
+            }
+            this.reserve.push({ member: replaced, cards });
+        }
+
+        // 2. 新成員：後備有紀錄＝回歸（保留狀態與卡片、HP 回滿）；否則全新（原始數值＋起始牌組）
+        let member, returning = false;
+        const rIdx = this.reserve.findIndex(r => r.member.id === characterId);
+        if (rIdx !== -1) {
+            const [entry] = this.reserve.splice(rIdx, 1);
+            member = entry.member;
+            member.hp = member.maxHp;
+            entry.cards.forEach(c => deck.push(c));
+            returning = true;
+        } else {
+            const charData = getCharacterData(characterId);
+            member = JSON.parse(JSON.stringify(charData));
+            this._restoreFunctionFields(member, charData);
+            getCharacterDeck(characterId).forEach(c => deck.push(c));
+        }
+
+        const cap = this.team ? this.team.deckCapacity : Infinity;
+        const owned = deck.filter(c => c.ownerId === member.id).length;
+        if (owned > cap) console.warn(`⚠️ ${member.name} 的卡片數 ${owned} 超過牌組上限 ${cap}`);
+
+        // 就地修改 party，避免其他地方持有的陣列參照失效
+        if (full) this.party.splice(slot, 1, member);
+        else this.party.push(member);
+
+        return { member, returning, replaced };
+    },
+
     deckSys: null,
 
     // 區域制狀態
@@ -84,6 +149,7 @@ export const gameState = {
         this.currentRegionIsFinal = false;
         this.pendingRegionChoices = null;
         this.seenEventIds = [];
+        this.reserve = [];
         SaveSystem.clearSave();
         console.log(`🎮 全域存檔初始化成功！(角色: ${characterId})`);
     },
@@ -103,6 +169,7 @@ export const gameState = {
         this.currentRegionIsFinal = false;
         this.pendingRegionChoices = null;
         this.seenEventIds = [];
+        this.reserve = [];
     },
 
     resetToCharacterSelect() {
@@ -139,6 +206,14 @@ export const gameState = {
         this.currentRegionIsFinal = saved.currentRegionIsFinal;
         this.pendingRegionChoices = null;   // 🟢 候選清單不存檔，讀檔時一律視為「尚未產生候選」
         this.seenEventIds = saved.seenEventIds || [];
+        this.reserve = (saved.reserve || []).map(r => {
+            const d = getCharacterData(r.member.id);
+            if (!d || members.some(p => p.id === r.member.id)) return null;   // 角色已移除或已在隊伍：丟棄
+            const m = JSON.parse(JSON.stringify(d));
+            this._restoreFunctionFields(m, d);
+            Object.assign(m, r.member);
+            return { member: m, cards: r.cards };
+        }).filter(Boolean);
         console.log(`💾 存檔讀取成功！(角色: ${characterId})`);
         return true;
     },

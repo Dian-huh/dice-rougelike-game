@@ -33,6 +33,10 @@ export const SaveSystem = {
                 party: gameState.party.map(snapshotOf),
                 team: this._serializeTeam(gameState.team),
                 deck: this._serializeDeck(gameState.deckSys, gameState.party),
+                reserve: (gameState.reserve || []).map(r => ({
+                    member: snapshotOf(r.member),
+                    cards: this._serializeCards(r.cards, r.member.id)
+                })),
                 regionsCompleted: gameState.regionsCompleted,
                 currentRegionId: gameState.currentRegionId,
                 lastCompletedRegionId: gameState.lastCompletedRegionId,
@@ -77,10 +81,15 @@ export const SaveSystem = {
             console.warn('⚠️ 存檔牌組還原後為空，可能所有卡片來源皆已失效');
         }
 
+        const reserve = (Array.isArray(payload.reserve) ? payload.reserve : [])
+            .filter(r => r && r.member && r.member.id)
+            .map(r => ({ member: r.member, cards: this._deserializeDeck(r.cards, r.member.id) }));
+
         return {
             party: payload.party,
             team: payload.team,
             deck,
+            reserve,
             regionsCompleted: payload.regionsCompleted || 0,
             currentRegionId: payload.currentRegionId || null,
             lastCompletedRegionId: payload.lastCompletedRegionId || null,
@@ -112,15 +121,18 @@ export const SaveSystem = {
         };
     },
 
-    _serializeDeck(deckSys, party) {
-        const fallbackOwner = party[0].id;
-        return deckSys.originalDeck.map(card => {
+    _serializeCards(cards, fallbackOwner) {
+        return cards.map(card => {
             const ownerId = card.ownerId || fallbackOwner;   // S3 起卡片實例自帶 ownerId
             if (card.__source === 'reward') {
                 return { source: 'reward', defId: card.__defId, ownerId };
             }
             return { source: 'starter', id: card.id, ownerId };
         });
+    },
+
+    _serializeDeck(deckSys, party) {
+        return this._serializeCards(deckSys.originalDeck, party[0].id);
     },
 
     // 還原牌組：依 source 回查表重建完整卡片物件（含函式）

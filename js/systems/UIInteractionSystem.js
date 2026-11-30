@@ -100,8 +100,9 @@ export class UIInteractionSystem {
      * 開啟期間 scene.isPickingTarget = true，鎖住手牌、按鈕、暫停選單
      */
     static createAllyPickerSession(scene, candidates, title, onChosen, onCancel, opts = {}) {
-        const cx = opts.center ? CX : 450;
-        const cy = opts.center ? Y(275) : 375;
+        const pp = scene.popupPos || { x: 450, y: 375 };   // 戰鬥場景由 BattleScene 的 L.popup 提供
+        const cx = opts.center ? CX : pp.x;
+        const cy = opts.center ? Y(275) : pp.y;
         return {
             container: null,
 
@@ -158,12 +159,13 @@ export class UIInteractionSystem {
                 if (this.container) this.container.destroy();
 
                 this.container = scene.add.container(0, 0).setDepth(1500);
-                const bg = scene.add.rectangle(450, 375, 700, 180, 0x000000, 0.95).setStrokeStyle(S(2), 0x66ccff);
-                const text = scene.add.text(450, 330, `🎲 攻擊骰結果：[ ${this.actionDice} ] 點`, { fontSize: px(15), fill: '#ffffff' })
+                const pp = scene.popupPos || { x: 450, y: 375 };
+                const bg = scene.add.rectangle(pp.x, pp.y, 700, 180, 0x000000, 0.95).setStrokeStyle(S(2), 0x66ccff);
+                const text = scene.add.text(pp.x, pp.y - 45, `🎲 攻擊骰結果：[ ${this.actionDice} ] 點`, { fontSize: px(15), fill: '#ffffff' })
                     .setOrigin(0.5);
-                const confirmBtn = scene.add.text(450, 378, '[ ✅ 確定使用 ]', { fontSize: px(14), fill: '#00ffaa' })
+                const confirmBtn = scene.add.text(pp.x, pp.y + 3, '[ ✅ 確定使用 ]', { fontSize: px(14), fill: '#00ffaa' })
                     .setOrigin(0.5).setInteractive({ useHandCursor: true });
-                const rerollBtn = scene.add.text(450, 424, `[ 🔄 重骰 (剩餘${this.rerollsLeft}次) ]`, { fontSize: px(14), fill: '#66ccff' })
+                const rerollBtn = scene.add.text(pp.x, pp.y + 49, `[ 🔄 重骰 (剩餘${this.rerollsLeft}次) ]`, { fontSize: px(14), fill: '#66ccff' })
                     .setOrigin(0.5).setInteractive({ useHandCursor: true });
 
                 this.container.add([bg, text, confirmBtn, rerollBtn]);
@@ -461,13 +463,14 @@ export class UIInteractionSystem {
                     return;
                 }
 
+                const pp = scene.popupPos || { x: 450, y: 375 };
                 this.container = scene.add.container(0, 0);
-                let bg = scene.add.rectangle(450, 375, 800, 180, 0x000000, 0.95).setStrokeStyle(S(2), 0xffcc00);
-                this.pickerTitleText = scene.add.text(450, 325, this.title, { fontSize: px(14), fill: '#ffcc00' }).setOrigin(0.5);
+                let bg = scene.add.rectangle(pp.x, pp.y, 800, 180, 0x000000, 0.95).setStrokeStyle(S(2), 0xffcc00);
+                this.pickerTitleText = scene.add.text(pp.x, pp.y - 50, this.title, { fontSize: px(14), fill: '#ffcc00' }).setOrigin(0.5);
                 this.container.add([bg, this.pickerTitleText]);
 
                 for (let i = 1; i <= 6; i++) {
-                    let btn = scene.add.text(450 + (i - 3.5) * 120, 392, `[ ${i} ]`, {
+                    let btn = scene.add.text(pp.x + (i - 3.5) * 120, pp.y + 17, `[ ${i} ]`, {
                         fontSize: px(20), fill: '#ffffff', backgroundColor: '#333', padding: { x: S(6), y: S(4) }
                     })
                         .setOrigin(0.5)

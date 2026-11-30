@@ -40,14 +40,16 @@ function loadLogSpeed() {
 //   最下面一條：戰報收合列（點擊展開成向上的捲動面板）
 // ============================================================
 const L = {
-    heroPanel: { x: 0, y: 30, w: 820, h: 270 },
-    diceBoard: { x: 40, y: 320 },
-    skillBtn: { x: 40, y: 650 },
-    actionBtn: { x: 480, y: 650 },
-    speedRerollBtn: { x: 40, y: 550 },
+    // 成員面板：由上往下排，每位成員一格；字級單位是舊版 px()（12 → 24px）
+    memberPanel: { x: 40, y: 30, w: 800, h: 125, gap: 10, pad: 12, font: 12, lineSpacing: 4 },
+    teamBar: { x: 40, y: 440, font: 13 },          // 全隊共用資源：金幣、魔力
+    diceBoard: { x: 40, y: 475, font: 13 },        // 回合、速度骰、攻擊骰、預定骰
+    actionBtn: { x: 40, y: 675 },
+    speedRerollBtn: { x: 520, y: 675 },
+    popup: { x: 450, y: 560 },                     // 定骰/重骰確認/隊友指定視窗的中心（UIInteractionSystem 讀 scene.popupPos）
     pauseBtn: { x: 1700, y: 20 },
     enemyCol: { x: 1100, y: 80, w: 960, maxH: 650, minPanelH: 120, gap: 10 },
-    hand: { centerY: 868, cardW: 220, cardH: 260, step: 240, areaW: 1840 },
+    hand: { centerY: 868, cardW: 220, cardH: 260, step: 240, areaW: 1840, badgeFont: 10 },
     log: { barY: 1044, barH: 48, barW: 1840, panelX: 1060, panelY: 500, panelW: 820, panelH: 500 }
 };
 
@@ -102,18 +104,16 @@ export class BattleScene extends Phaser.Scene {
         this._stepPaused = false;   // 逐段招式暫停中：鎖定出牌/主動技/暫停選單
 
         // UI 區塊
-        this.heroText = this.add.text(L.heroPanel.x, L.heroPanel.y, '', { fontSize: px(14), fill: '#4efa7b', lineSpacing: S(4) });
+        this.popupPos = L.popup;            // 供 UIInteractionSystem 的彈出視窗定位
+        this._memberPanels = [];
+        this._skillPickerMember = null;     // 定骰選擇器目前替誰選
+        this.teamBarText = this.add.text(L.teamBar.x, L.teamBar.y, '', { fontSize: px(L.teamBar.font), fill: '#4efa7b' });
         this.diceBoardText = this.add.text(L.diceBoard.x, L.diceBoard.y, '', {
-            fontSize: px(14), fill: '#00ffff', align: 'center', backgroundColor: '#222', padding: { x: S(10), y: S(8) }
+            fontSize: px(L.diceBoard.font), fill: '#00ffff', align: 'center', backgroundColor: '#222', padding: { x: S(10), y: S(8) }
         });
-        this.heroStatusZone = this.add.rectangle(L.heroPanel.x, L.heroPanel.y, L.heroPanel.w, L.heroPanel.h, 0x000000, 0)
-            .setOrigin(0, 0)
-            .setInteractive({ useHandCursor: true })
-            .on('pointerdown', () => this.toggleStatusPanel());
         this.createChatLogUI();
-         // 按鈕區
+         // 按鈕區（主動技能按鈕改放在各成員面板上）
         this.actionBtn = this.createButton(L.actionBtn.x, L.actionBtn.y, '🎲 擲攻擊骰並結算', () => this.resolveAttackPhase());
-        this.skillBtn = this.createButton(L.skillBtn.x, L.skillBtn.y, '✨ 主動技能 (定骰)', () => this.toggleSkillPicker());
 
         this._dicePickerOnChosen = null;
         this.dicePickerSession = UIInteractionSystem.createDicePickerSession(
@@ -125,10 +125,12 @@ export class BattleScene extends Phaser.Scene {
                 if (cb) {
                     cb(i);
                 } else {
-                    this.hero.overrideDice = i;
-                    this.hero.cdActiveSkill = 3;
-                    this.appendLog(`✨ [主動技能] 指定下次攻擊骰為【 ${i} 】點`, 'player');
-                    CombatSystem.tickActionDOT(this.hero, (m) => this.appendLog(m, 'player'));   // 🟢 新增
+                    const m = this._skillPickerMember || this.hero;
+                    this._skillPickerMember = null;
+                    m.overrideDice = i;
+                    m.cdActiveSkill = 3;
+                    this.appendLog(`✨ [主動技能] ${this.party.length > 1 ? m.name + ' ' : ''}指定下次攻擊骰為【 ${i} 】點`, 'player');
+                    CombatSystem.tickActionDOT(m, (msg) => this.appendLog(msg, 'player'));
                     this.updateUI();
                 }
             }
@@ -197,25 +199,29 @@ export class BattleScene extends Phaser.Scene {
         }
         if (this.isPickingTarget || this.rerollPromptContainer) return;
 
-        const teamFx = this.team
-            ? EffectEngine.getVisibleEffects(this.team).map(e => ({ ...e, statusText: `👥 全隊：${e.statusText}` }))
-            : [];
-        const effects = [...EffectEngine.getVisibleEffects(this.hero), ...teamFx];
-        const container = this.add.container(0, 0).setDepth(1800);
-        const overlay = fullOverlay(this, 0.9);
-        const title = this.add.text(CX, Y(50), '🔱 目前持有的加護 / 被動', { fontSize: px(18), fill: '#ffcc00' }).setOrigin(0.5);
-        container.add([overlay, title]);
-
-        if (effects.length === 0) {
-            const emptyText = this.add.text(CX, Y(150), '目前沒有任何加護或被動效果。', { fontSize: px(14), fill: '#aaaaaa' }).setOrigin(0.5);
-            container.add(emptyText);
-        } else {
-            effects.forEach((e, idx) => {
-                const y = 100 + idx * 36;   // 舊版座標
-                const line = this.add.text(X(150), Y(y), `• ${e.statusText}`, { fontSize: px(14), fill: '#eeeeee', wordWrap: { width: S(550) } });
-                container.add(line);
-            });
+        // 依成員分欄；最後一欄是全隊效果
+        const columns = this.party.map(m => ({
+            title: `${m.hp <= 0 ? '💀 ' : ''}${m.name}`,
+            lines: EffectEngine.getVisibleEffects(m).map(e => e.statusText)
+        }));
+        if (this.team) {
+            columns.push({ title: '👥 全隊', lines: EffectEngine.getVisibleEffects(this.team).map(e => e.statusText) });
         }
+
+        const container = this.add.container(0, 0).setDepth(1800);
+        container.add(fullOverlay(this, 0.9));
+        container.add(this.add.text(CX, Y(50), '🔱 目前持有的加護 / 被動', { fontSize: px(18), fill: '#ffcc00' }).setOrigin(0.5));
+
+        const colW = 1840 / columns.length;
+        columns.forEach((col, i) => {
+            const x0 = 40 + i * colW;
+            container.add(this.add.text(x0 + colW / 2, Y(110), col.title, { fontSize: px(16), fill: '#66ccff' }).setOrigin(0.5));
+            const hasAny = col.lines.length > 0;
+            container.add(this.add.text(x0 + 24, Y(150),
+                hasAny ? col.lines.map(t => `• ${t}`).join('\n') : '（沒有任何加護或被動效果）', {
+                    fontSize: px(13), fill: hasAny ? '#eeeeee' : '#777777', wordWrap: { width: colW - 48 }, lineSpacing: S(6)
+                }));
+        });
 
         const closeBtn = this.add.text(CX, Y(480), '[ 關閉 ]', {
             fontSize: px(15), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(12), y: S(6) }
@@ -231,8 +237,8 @@ export class BattleScene extends Phaser.Scene {
     }
 
     // 收集玩家身上目前所有狀態，回傳可直接顯示的文字陣列
-    collectHeroStatuses() {
-        const h = this.hero;
+    collectHeroStatuses(member) {
+        const h = member || this.hero;
         const list = [];
         const add = (icon, name, detail) => list.push(`${icon} ${name}：${detail}`);
 
@@ -262,19 +268,23 @@ export class BattleScene extends Phaser.Scene {
         return list;
     }
 
-    toggleStatusPanel() {
+    toggleStatusPanel(member) {
         if (this.statusPanelContainer) { this.closeStatusPanel(); return; }
-        if (this.isPickingTarget || this.rerollPromptContainer) return;
+        if (this._battleOver || this.isPickingTarget || this.rerollPromptContainer) return;
 
-        const lines = this.collectHeroStatuses();
+        const m = member || this.hero;
+        const lines = this.collectHeroStatuses(m);
         const body = lines.length > 0 ? lines.join('\n') : '目前沒有任何狀態效果。';
 
         const container = this.add.container(0, 0).setDepth(1800);
         // 全螢幕點擊層：點任何地方關閉，同時避免點穿到底下的按鈕/手牌
         const catcher = fullOverlay(this, 0.35).on('pointerdown', () => this.closeStatusPanel());
 
-        const x = L.heroPanel.x, y = L.heroPanel.y + L.heroPanel.h + 10, w = L.heroPanel.w, pad = 24;
-        const title = this.add.text(0, 0, `📋 ${this.hero.name} 目前狀態`, { fontSize: px(15), fill: '#ffcc00' });
+        // 詳情從被點的那個成員面板的位置往下展開
+        const P = L.memberPanel;
+        const idx = Math.max(0, this.party.indexOf(m));
+        const x = P.x, y = P.y + idx * (P.h + P.gap), w = P.w, pad = 24;
+        const title = this.add.text(0, 0, `📋 ${m.name} 目前狀態`, { fontSize: px(15), fill: '#ffcc00' });
         const text = this.add.text(0, 0, body, {
             fontSize: px(13), fill: '#eeeeee', wordWrap: { width: w - pad * 2 }, lineSpacing: S(6)
         });
@@ -744,31 +754,40 @@ export class BattleScene extends Phaser.Scene {
         this.dicePickerSession.show();
     }
 
-    toggleSkillPicker() {
-        if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
+    // 🟢 S10.5：每位成員各自的主動技能（按鈕在成員面板上），冷卻各自計算
+    useMemberSkill(member) {
+        if (this._battleOver || this.isPickingTarget || this.rerollPromptContainer || this._logBusy() || this._stepPaused) return;
+        if (member.hp <= 0) return;
 
-        // 第一步：检查是否可以使用主动技能
-        const checkResult = BattleFlowSystem.canUseActiveSkill(this.hero);
+        const multi = this.party.length > 1;
+        const say = (m) => this.appendLog(multi ? `[${member.name}] ${m}` : m, 'player');
+
+        // 第一步：檢查是否可以使用主動技能
+        const checkResult = BattleFlowSystem.canUseActiveSkill(member);
         if (!checkResult.canUse) {
-            this.appendLog(checkResult.reason, 'system');
+            this.appendLog(multi ? `[${member.name}] ${checkResult.reason}` : checkResult.reason, 'system');
             return;
         }
 
-        // 第二步：如果英雄有自定义的 useActiveSkill 方法，则调用
-        if (typeof this.hero.useActiveSkill === 'function') {
-            this.hero.useActiveSkill(CombatSystem, (m) => this.appendLog(m, 'player'));
-            CombatSystem.tickActionDOT(this.hero, (m) => this.appendLog(m, 'player'));
+        // 第二步：角色有自訂的 useActiveSkill 就直接呼叫
+        if (typeof member.useActiveSkill === 'function') {
+            member.useActiveSkill(CombatSystem, say);
+            CombatSystem.tickActionDOT(member, say);
             this.updateUI();
+            this.checkBattleEnd();
             return;
         }
 
-         // 第三步：否则显示骰子选择器
-        const pickerVisible = this.dicePickerSession.container && this.dicePickerSession.container.visible;
-        if (pickerVisible) {
-            this.dicePickerSession.hide();
-        } else {
-            this.openDicePicker('請選擇下一次攻擊骰的指定數字 (1~6):', null);
+        // 第三步：否則顯示定骰選擇器（再按一次同一位成員的按鈕就收起）
+        const picker = this.dicePickerSession;
+        const visible = picker.container && picker.container.visible;
+        if (visible && this._skillPickerMember === member) {
+            picker.hide();
+            this._skillPickerMember = null;
+            return;
         }
+        this._skillPickerMember = member;
+        this.openDicePicker(`請選擇 ${member.name} 下一次攻擊骰的指定數字 (1~6):`, null);
     }
 
     // 成員倒下：卡片留在牌堆（由 canPlayCard 擋下），戰後才移除；隊長倒下時由下一位存活成員接手畫面上的 hero（S5 起不再需要）
@@ -873,24 +892,31 @@ export class BattleScene extends Phaser.Scene {
 
         hand.forEach((card, index) => {
             const owner = CardPlaySystem.getOwner(card, this.party, this.hero);
+            const ownerDead = !!owner && owner.hp <= 0;   // 持有者倒下：卡片無法使用，變暗
             const { cost: effCost, isFreeFirstCard } = CombatSystem.getDisplayCost(card, owner, this.battleCtx);
             const cardContainer = this.add.container(startX + index * actualStep, centerY);
 
-            const bg = this.add.rectangle(0, 0, cardW, cardH, 0x333333)
-                .setStrokeStyle(S(2), 0x00ffff)
+            const bg = this.add.rectangle(0, 0, cardW, cardH, ownerDead ? 0x1c1c1c : 0x333333)
+                .setStrokeStyle(S(2), ownerDead ? 0x555555 : 0x00ffff)
                 .setInteractive({ useHandCursor: true })
                 .on('pointerdown', () => this.playCard(index))
                 .on('pointerover', () => { cardContainer.setScale(1.08); this.handContainer.bringToTop(cardContainer); })
                 .on('pointerout', () => { cardContainer.setScale(1); });
 
             const title = this.add.text(-cardW / 2 + 12, -cardH / 2 + 12, `${card.name} (${effCost}費${isFreeFirstCard ? '🏅' : ''})`, {
-                fontSize: px(12), fill: '#fff', wordWrap: { width: cardW - 24 }
+                fontSize: px(12), fill: ownerDead ? '#777777' : '#fff', wordWrap: { width: cardW - 24 }
             });
             const desc = this.add.text(-cardW / 2 + 12, -cardH / 2 + 82, card.desc, {
-                fontSize: px(10), fill: '#aaa', wordWrap: { width: cardW - 24, useAdvancedWrap: true }
+                fontSize: px(10), fill: ownerDead ? '#555555' : '#aaa', wordWrap: { width: cardW - 24, useAdvancedWrap: true }
             });
 
             cardContainer.add([bg, title, desc]);
+            // 多人時在卡片右下角標示持有者（單人維持原樣）
+            if (this.party.length > 1 && owner) {
+                cardContainer.add(this.add.text(cardW / 2 - 10, cardH / 2 - 8, `${ownerDead ? '💀' : '👤'}${owner.name}`, {
+                    fontSize: px(L.hand.badgeFont), fill: ownerDead ? '#777777' : '#ffcc66'
+                }).setOrigin(1, 1));
+            }
             this.handContainer.add(cardContainer);
         });
     }
@@ -1148,7 +1174,6 @@ export class BattleScene extends Phaser.Scene {
             if (this.rerollPromptContainer) { this.rerollPromptContainer.destroy(); this.rerollPromptContainer = null; }
             if (this.uiTargetPickerSession) { this.uiTargetPickerSession.destroy(); this.uiTargetPickerSession = null; }
             this.closeStatusPanel();
-            if (this.heroStatusZone) this.heroStatusZone.disableInteractive();
             // 分流：最終樓層 Boss 戰勝利 → 遊戲通關結算；一般戰鬥勝利 → 獎勵選擇
             // 🟢 等最後幾句戰報播完才進結算畫面
             this.whenLogIdle(() => {
@@ -1258,43 +1283,86 @@ export class BattleScene extends Phaser.Scene {
     }
 
     _drawUI() {
-        let overrideText = this.hero.overrideDice !== null ? `(預定: ${this.hero.overrideDice})` : '';
-        let lastDiceText = this.battleCtx.lastActionDice !== null ? `上次攻擊骰: [ ${this.battleCtx.lastActionDice} ]` : '攻擊骰: 未擲骰';
-        
+        const lastDiceText = this.battleCtx.lastActionDice !== null ? `上次攻擊骰: [ ${this.battleCtx.lastActionDice} ]` : '攻擊骰: 未擲骰';
         const speedText = this.party.filter(m => m.hp > 0)
             .map(m => this.party.length > 1 ? `${m.name}[${CombatSystem.getMemberSpeed(m)}]` : `[ ${CombatSystem.getMemberSpeed(m)} ]`).join(' ');
+        const overrides = this.party.filter(m => m.hp > 0 && m.overrideDice != null)
+            .map(m => `${this.party.length > 1 ? m.name + '→' : ''}${m.overrideDice}`);
+        const overrideText = overrides.length > 0 ? `\n預定骰: ${overrides.join('　')}` : '';
 
         this.diceBoardText.setText(
             `【第 ${this.turnCount} 回合】\n` +
             `🎲 速度骰：玩家 ${speedText}\n` +
-            `${lastDiceText} ${overrideText}`
+            `${lastDiceText}${overrideText}`
         );
 
-        let passivesText = this.hero.startBlock ? ` | 開局格擋: +${this.hero.startBlock}` : '';
-        const statusCount = this.collectHeroStatuses().length;
-        const statusText = statusCount > 0 ? ` 📋[狀態x${statusCount}]` : '';
+        const pool = this.team || this.hero;
+        this.teamBarText.setText(`💰 金幣: ${pool.gold || 0}　💧 魔力: ${pool.mana || 0}/${CombatSystem.getTeamMaxMana()}`);
 
-        // 改成：
-        const effAtk = CombatSystem.getEffectiveAtk(this.hero);
-        const effCrit = CombatSystem.getEffectiveCritBonus(this.hero);
-        const effArmorMax = CombatSystem.getEffectiveArmorMax(this.hero);
-        
+        this._drawMemberPanels();
 
-        const teamGold = (this.team || this.hero).gold || 0;
-        const teamMana = (this.team || this.hero).mana || 0;
-        const partyLine = this.party.length > 1
-            ? '\n隊伍：' + this.party.map(m => `${m.hp > 0 ? '' : '💀'}${m.name} ${m.hp}/${m.maxHp}`).join(' | ')
-            : '';
-        this.heroText.setText(
-            `[ 🛡️ ${this.hero.name} ]  💰 金幣: ${teamGold}${passivesText}${statusText}\n` +
-            `HP: ${this.hero.hp}/${this.hero.maxHp} | 格擋: ${this.hero.block} | 閃避: ${this.hero.dodgeCount || 0} 次\n` +
-            `魔力: ${teamMana}/${CombatSystem.getTeamMaxMana()} | 攻擊力: ${effAtk}\n` +
-            `爆擊增益: +${effCrit} | 回復量: x${this.hero.healRatio + this.hero.battleHealBonus}\n` +
-            `護甲值: ${Math.max(0, effArmorMax - (this.hero.armorHits || 0))}/${effArmorMax} ${this.hero.isVulnerable ? '⚠️(破防中!)' : ''}\n` +
-            `主動技能 CD: ${this.hero.cdActiveSkill} 回合` + partyLine
-        );
-
-        // 🟢 改為渲染每隻敵人各自獨立可互動的物件，而非單一整塊文字
+        // 渲染每隻敵人各自獨立可互動的物件
         this.renderEnemyUI();
+    }
+
+    // 🟢 S10.5：成員面板（整隊由上往下排開）。點面板看狀態詳情；右上角是該成員自己的主動技能按鈕
+    _drawMemberPanels() {
+        (this._memberPanels || []).forEach(p => p.destroy());
+        this._memberPanels = [];
+
+        const P = L.memberPanel;
+        const multi = this.party.length > 1;
+
+        // 被鎖定標示：存活敵人本回合意圖鎖定了誰（全體招式＝全員）
+        const targeted = new Set();
+        let allTargeted = false;
+        this.enemies.forEach(e => {
+            const it = e.hp > 0 && e.currentIntent;
+            if (!it || it.type === 'STUNNED') return;
+            if (it.scope === 'ALL') allTargeted = true;
+            else if (it.targetId) targeted.add(it.targetId);
+        });
+
+        this.party.forEach((m, i) => {
+            const dead = m.hp <= 0;
+            const isTargeted = multi && !dead && (allTargeted || targeted.has(m.id));
+            const c = this.add.container(P.x, P.y + i * (P.h + P.gap));
+
+            const bg = this.add.rectangle(0, 0, P.w, P.h, dead ? 0x15151a : 0x111122, 0.92)
+                .setOrigin(0, 0)
+                .setStrokeStyle(S(2), isTargeted ? 0xff5555 : (dead ? 0x333344 : 0x2a6a4a))
+                .setInteractive({ useHandCursor: true })
+                .on('pointerdown', () => this.toggleStatusPanel(m));
+
+            const effArmorMax = CombatSystem.getEffectiveArmorMax(m);
+            const armorLeft = Math.max(0, effArmorMax - (m.armorHits || 0));
+            const statusCount = this.collectHeroStatuses(m).length;
+            const lines = [
+                `${dead ? '💀 ' : ''}${m.name}${isTargeted ? '　🎯被鎖定' : ''}　HP ${m.hp}/${m.maxHp}　格擋 ${m.block || 0}　閃避 ${m.dodgeCount || 0}`,
+                `攻 ${CombatSystem.getEffectiveAtk(m)}　爆擊 +${CombatSystem.getEffectiveCritBonus(m)}　速度 +${CombatSystem.getEffectiveSpeedBonus(m)}　護甲 ${armorLeft}/${effArmorMax}${m.isVulnerable ? ' ⚠️破防' : ''}`,
+                `回復 x${(m.healRatio || 0) + (m.battleHealBonus || 0)}`
+                    + (m.startBlock ? `　開局格擋 +${m.startBlock}` : '')
+                    + (m.overrideDice != null ? `　預定骰 ${m.overrideDice}` : '')
+                    + (statusCount > 0 ? `　📋狀態x${statusCount}（點擊查看）` : '')
+            ];
+            const text = this.add.text(P.pad, P.pad, lines.join('\n'), {
+                fontSize: px(P.font), fill: dead ? '#777777' : '#4efa7b', lineSpacing: S(P.lineSpacing)
+            });
+            c.add([bg, text]);
+
+            // 該成員自己的主動技能按鈕（戰鬥結束或倒下後不顯示）
+            if (!dead && !this._battleOver) {
+                const canUse = BattleFlowSystem.canUseActiveSkill(m).canUse;
+                const label = m.cdActiveSkill > 0 ? `[ ✨ 冷卻 ${m.cdActiveSkill} ]` : '[ ✨ 主動技能 ]';
+                const btn = this.add.text(P.w - P.pad, P.pad, label, {
+                    fontSize: px(P.font + 1), fill: canUse ? '#00ffff' : '#666666',
+                    backgroundColor: '#222', padding: { x: S(6), y: S(4) }
+                }).setOrigin(1, 0).setInteractive({ useHandCursor: true })
+                  .on('pointerdown', () => this.useMemberSkill(m));
+                c.add(btn);
+            }
+
+            this._memberPanels.push(c);
+        });
     }
 }

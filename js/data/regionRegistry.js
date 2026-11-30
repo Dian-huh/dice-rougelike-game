@@ -69,6 +69,8 @@ export function getAllRegionIds() {
 // 全數透過 Phaser.Math.Between / Phaser.Utils.Array.GetRandom 取隨機值，
 // 沿用 mapData.js 既有慣例，也方便之後用固定佇列 mock 寫決定性測試
 // ====================================================================
+// 招募節點：預設權重（每個區域最多 1 個）；regionDef.recruitWeight 可個別覆寫
+const RECRUIT_NODE_WEIGHT = 1;
 
 function pickWeightedNodeType(nodeTypeWeights) {
     const entries = Object.entries(nodeTypeWeights);
@@ -108,6 +110,19 @@ export function generateRegionGraph(regionDef, options = {}) {
     const floorCount = Phaser.Math.Between(regionDef.floorRange[0], regionDef.floorRange[1]);
     const floors = [];
 
+    let recruitPlaced = false;
+    const baseWeights = { ...regionDef.nodeTypeWeights };
+    delete baseWeights.RECRUIT;
+    const weightsWithRecruit = { ...baseWeights, RECRUIT: regionDef.recruitWeight ?? RECRUIT_NODE_WEIGHT };
+    const pickNodeType = () => {
+        let type = pickWeightedNodeType(weightsWithRecruit);
+        if (type === 'RECRUIT') {
+            if (recruitPlaced) type = pickWeightedNodeType(baseWeights);   // 已放過：改抽一般類型
+            else recruitPlaced = true;
+        }
+        return type;
+    };
+
     for (let f = 0; f < floorCount; f++) {
         const isFinalFloor = (f === floorCount - 1);
         const isPenultimateSpecial = !!(options.isFinalOfRun && regionDef.finalRunPenultimate && f === floorCount - 2);
@@ -143,7 +158,7 @@ export function generateRegionGraph(regionDef, options = {}) {
                 floorNodes.push({
                     id: `${regionDef.id}_${f}_${i + 1}`,
                     floor: f + 1,
-                    type: pickWeightedNodeType(regionDef.nodeTypeWeights),
+                    type: pickNodeType(),
                     difficulty: f + 1,
                     visited: false,
                     connectsTo: []
