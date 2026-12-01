@@ -106,6 +106,27 @@ export class DeckSystem {
         return card;
     }
 
+    // 棄置手牌中指定位置的牌：燃盡牌直接銷毀，其餘進棄牌堆（棄牌重抽、法典共用）
+    discardFromHand(index) {
+        const [card] = this.hand.splice(index, 1);
+        if (!card) return null;
+        if (!card.burnout) this.discardPile.push(card);
+        return card;
+    }
+
+    // 棄牌重抽：手牌全棄後抽 N+1 張（N＝棄牌當下手牌數）。
+    // 先全棄再抽：牌庫不夠時洗牌可能抽回剛棄的牌（刻意設計，由玩家取捨）
+    redrawHand() {
+        const discarded = this.hand.length;
+        for (let i = discarded - 1; i >= 0; i--) this.discardFromHand(i);
+        let drawn = 0;
+        for (let i = 0; i < discarded + 1; i++) {
+            if (!this.drawCard()) break;
+            drawn += 1;
+        }
+        return { discarded, drawn };
+    }
+
     // 戰後：成員永久離隊，其卡片自永久牌組移除（就地修改，避免其他地方持有的參照失效）
     removeOwnerFromCollection(ownerId) {
         let removed = 0;

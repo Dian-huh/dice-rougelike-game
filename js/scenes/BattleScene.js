@@ -31,6 +31,8 @@ function loadLogSpeed() {
     } catch (e) { return 'normal'; }
 }
 
+const REDRAW_COST = 2;   // 棄牌重抽費用
+
 // ============================================================
 // 🟢 戰鬥畫面版面（1920x1080）：所有位置集中在這裡，之後調版面只改這張表
 //
@@ -50,7 +52,8 @@ const L = {
     pauseBtn: { x: 1700, y: 20 },
     enemyCol: { x: 1100, y: 80, w: 960, maxH: 650, minPanelH: 120, gap: 10 },
     hand: { centerY: 868, cardW: 220, cardH: 260, step: 240, areaW: 1840, badgeFont: 10 },
-    log: { barY: 1044, barH: 48, barW: 1840, panelX: 1060, panelY: 500, panelW: 820, panelH: 500 }
+    log: { barY: 1044, barH: 48, barW: 1840, panelX: 1060, panelY: 500, panelW: 820, panelH: 500 },
+    redrawBtn: { x: 600, y: 436 },
 };
 
 export class BattleScene extends Phaser.Scene {
@@ -102,6 +105,7 @@ export class BattleScene extends Phaser.Scene {
         this._logAutoOpened = false;
         this._logSpeed = loadLogSpeed();
         this._stepPaused = false;   // 逐段招式暫停中：鎖定出牌/主動技/暫停選單
+        this._redrawUsedThisTurn = false;
 
         // UI 區塊
         this.popupPos = L.popup;            // 供 UIInteractionSystem 的彈出視窗定位
@@ -114,7 +118,7 @@ export class BattleScene extends Phaser.Scene {
         this.createChatLogUI();
          // 按鈕區（主動技能按鈕改放在各成員面板上）
         this.actionBtn = this.createButton(L.actionBtn.x, L.actionBtn.y, '🎲 擲攻擊骰並結算', () => this.resolveAttackPhase());
-
+        this.redrawBtn = this.createButton(L.redrawBtn.x, L.redrawBtn.y, `🔄 棄牌重抽 (${REDRAW_COST}費)`, () => this.redrawHand());
         this._dicePickerOnChosen = null;
         this.dicePickerSession = UIInteractionSystem.createDicePickerSession(
             this,
@@ -815,7 +819,7 @@ export class BattleScene extends Phaser.Scene {
         if (this.enemies.every(e => e.hp <= 0) || this.party.every(m => m.hp <= 0)) return;
 
         this.turnCount += 1;
-
+        this._redrawUsedThisTurn = false;
         // 委托给 BattleFlowSystem 处理回合初始化业务逻辑
         BattleFlowSystem.initializeTurn(
             this.party,
@@ -1054,6 +1058,38 @@ export class BattleScene extends Phaser.Scene {
         this.checkBattleEnd();
     }
 
+    // 🟢 S11：棄牌重抽。花 REDRAW_COST 費（全隊魔力），手牌全棄後抽 N+1 張，每回合 1 次
+    redrawHand() {
+        if (this._battleOver || this.isPickingTarget || this.rerollPromptContainer
+            || this._logBusy() || this._stepPaused || this._attackFlowRunning) return;
+        this._sequenceActive = false;
+
+        if (this._redrawUsedThisTurn) {
+            this.appendLog(`⚠️ 本回合已使用過棄牌重抽`, 'system');
+            return;
+        }
+        const pool = this.team || this.hero;
+        if ((pool.mana || 0) < REDRAW_COST) {
+            this.appendLog(`⚠️ 魔力不足，無法棄牌重抽 (需要 ${REDRAW_COST} 費)`, 'system');
+            return;
+        }
+
+        pool.mana -= REDRAW_COST;
+        this._redrawUsedThisTurn = true;
+        const { discarded, drawn } = this.deckSys.redrawHand();
+        this.appendLog(`🔄 棄牌重抽 (-${REDRAW_COST}費)：棄置 ${discarded} 張，抽取 ${drawn} 張`, 'player');
+        this.renderHandUI();
+        this.updateUI();
+    }
+
+    _refreshRedrawBtn() {
+        if (!this.redrawBtn || !this.redrawBtn.active) return;
+        const pool = this.team || this.hero;
+        const usable = !this._redrawUsedThisTurn && (pool.mana || 0) >= REDRAW_COST;
+        this.redrawBtn.setText(`[ 🔄 棄牌重抽 (${REDRAW_COST}費${this._redrawUsedThisTurn ? '，本回合已用' : ''}) ]`);
+        this.redrawBtn.setColor(usable ? '#00ffff' : '#666666');
+    }
+
 // ============================================================
     // 🟢 B2重構：攻擊骰結算改由 AttackFlowSystem 驅動狀態機，
     // BattleScene 只負責畫面互動（顯示目標選擇/重骰確認框）與收尾流程控制
@@ -1169,6 +1205,7 @@ export class BattleScene extends Phaser.Scene {
             // 销毁交互 UI
             if (this.handContainer) this.handContainer.destroy();
             if (this.actionBtn) this.actionBtn.destroy();
+            if (this.redrawBtn) { this.redrawBtn.destroy(); this.redrawBtn = null; }
             if (this.skillBtn) this.skillBtn.destroy();
             if (this.speedRerollBtn) { this.speedRerollBtn.destroy(); this.speedRerollBtn = null; }
             if (this.rerollPromptContainer) { this.rerollPromptContainer.destroy(); this.rerollPromptContainer = null; }
@@ -1210,6 +1247,7 @@ export class BattleScene extends Phaser.Scene {
         // 摧毀底下仍可互動的元素，避免玩家對著覆蓋層背後繼續操作
         if (this.handContainer) this.handContainer.destroy();
         if (this.actionBtn) this.actionBtn.destroy();
+        if (this.redrawBtn) { this.redrawBtn.destroy(); this.redrawBtn = null; }
         if (this.skillBtn) this.skillBtn.destroy();
         if (this.dicePickerSession) this.dicePickerSession.hide();
 
@@ -1293,12 +1331,14 @@ export class BattleScene extends Phaser.Scene {
         this.diceBoardText.setText(
             `【第 ${this.turnCount} 回合】\n` +
             `🎲 速度骰：玩家 ${speedText}\n` +
-            `${lastDiceText}${overrideText}`
+            `${lastDiceText}${overrideText}\n` +
+            `📚 抽牌堆 ${this.deckSys.drawPile.length}　🗑️ 棄牌堆 ${this.deckSys.discardPile.length}`
+
         );
 
         const pool = this.team || this.hero;
         this.teamBarText.setText(`💰 金幣: ${pool.gold || 0}　💧 魔力: ${pool.mana || 0}/${CombatSystem.getTeamMaxMana()}`);
-
+        this._refreshRedrawBtn();
         this._drawMemberPanels();
 
         // 渲染每隻敵人各自獨立可互動的物件

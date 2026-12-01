@@ -425,10 +425,9 @@ export class UIInteractionSystem {
             },
 
             _onDiscard(idx) {
-                const [card] = deckSys.hand.splice(idx, 1);
-                deckSys.discardPile.push(card);
+                const card = deckSys.discardFromHand(idx);
                 this.discardedCount += 1;
-                scene.appendLog(`🗑️ 棄置了 [${card.name}]`, 'system');
+                scene.appendLog(`🗑️ 棄置了 [${card.name}]${card.burnout ? '（燃盡，已銷毀）' : ''}`, 'system');
                 if (this.discardedCount >= maxCount) {
                     this._finish();
                 } else {
