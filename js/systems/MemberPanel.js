@@ -1,0 +1,92 @@
+// js/systems/MemberPanel.js
+// 戰鬥畫面左欄的成員面板（S12-a）。純繪製：不改任何遊戲狀態，互動一律走 opts 回呼。
+// 尺寸由設計稿比例換算（REF_*），字級由呼叫端的 cfg.font 決定（單位：實際像素）。
+import { CombatSystem } from './CombatSystem.js';
+import { BattleFlowSystem } from './BattleFlowSystem.js';
+
+const REF_W = 815, REF_MAIN_H = 250;   // 設計稿（不含下方圖標區）的尺寸
+
+export const MemberPanel = {
+    /**
+     * cfg: { w, h, stripH, font:{ name, initial, stat, tag, hp, skill } }（stripH＝下緣預留給狀態圖標的高度）
+     * opts: { isTargeted, battleOver, onClick, onSkill }
+     * 回傳 container（座標原點在面板左上角），由呼叫端負責銷毀
+     */
+    draw(scene, member, x, y, cfg, opts = {}) {
+        const { w, h, stripH, font } = cfg;
+        const mainH = h - stripH;
+        const rx = (v) => v * (w / REF_W);
+        const ry = (v) => v * (mainH / REF_MAIN_H);
+        const txt = (tx, ty, str, size, fill, extra = {}) =>
+            scene.add.text(tx, ty, str, { fontSize: `${size}px`, fill, ...extra });
+        const dead = member.hp <= 0;
+        const c = scene.add.container(x, y);
+
+        // 底板：點擊開狀態詳情；被敵人鎖定時紅框
+        const bg = scene.add.rectangle(0, 0, w, h, dead ? 0x15151a : 0x111122, 0.92).setOrigin(0, 0);
+        bg.setStrokeStyle(3, opts.isTargeted ? 0xff5555 : (dead ? 0x333344 : 0x2a6a4a));
+        bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onClick) opts.onClick(); });
+        c.add(bg);
+
+        // 頭像（先用色塊＋首字佔位；之後也是 EX 技能按鈕，暫時不互動）
+        const pw = rx(170), ph = ry(170);
+        c.add(scene.add.rectangle(0, 0, pw, ph, dead ? 0x222226 : 0x2b3a4a).setOrigin(0, 0).setStrokeStyle(2, 0x000000));
+        c.add(txt(pw / 2, ph / 2 + 6, member.name.charAt(0), font.initial, dead ? '#555555' : '#ffffff').setOrigin(0.5));
+        c.add(txt(4, 0, `${dead ? '💀' : ''}${opts.isTargeted ? '🎯' : ''}${member.name}`, font.name, dead ? '#777777' : '#ffcc66'));
+        if (!dead && member.overrideDice != null) {
+            c.add(txt(pw - 4, ph - 2, `🎲${member.overrideDice}`, font.name, '#ffff66').setOrigin(1, 1));   // 預定骰徽章
+        }
+
+        // 數值兩行
+        const effArmorMax = CombatSystem.getEffectiveArmorMax(member);
+        const armorLeft = Math.max(0, effArmorMax - (member.armorHits || 0));
+        const sx0 = rx(182);
+        const statFill = dead ? '#777777' : '#ffffff';
+        c.add(txt(sx0, ry(14),
+            `攻擊力:${CombatSystem.getEffectiveAtk(member)} 爆擊:+${CombatSystem.getEffectiveCritBonus(member)}`,
+            font.stat, statFill));
+        c.add(txt(sx0, ry(72),
+            `格擋:${member.block || 0} 閃避:${member.dodgeCount || 0} 護甲值:${armorLeft}/${effArmorMax}${member.isVulnerable ? '⚠️' : ''}`,
+            font.stat, statFill));
+
+        // 角色專屬標籤（爆擊右側）：最多 3 個，其餘收成 +N；放不下的字會被截斷
+        if (!dead && typeof member.getPanelTags === 'function') {
+            const tags = member.getPanelTags() || [];
+            if (tags.length > 0) {
+                const shown = tags.slice(0, 3).join(' ') + (tags.length > 3 ? ` +${tags.length - 3}` : '');
+                const tx = sx0 + font.stat * 9.5;
+                c.add(txt(tx, ry(14) + 2, shown, font.tag, '#ffcc66', { wordWrap: { width: w - tx - 6 }, maxLines: 1 }));
+            }
+        }
+
+        // HP 條（右端斜切）
+        const bx = rx(178), by = ry(140), bw = rx(557), bh = ry(65);
+        const slant = bh * 0.4;
+        const g = scene.add.graphics();
+        g.fillStyle(0x0a0a0a, 1);
+        g.fillPoints([{ x: bx, y: by }, { x: bx + bw, y: by }, { x: bx + bw - slant, y: by + bh }, { x: bx, y: by + bh }], true);
+        const ratio = Phaser.Math.Clamp(member.maxHp > 0 ? member.hp / member.maxHp : 0, 0, 1);
+        if (ratio > 0) {
+            const fw = bw * ratio;
+            g.fillStyle(dead ? 0x444444 : 0x22cc22, 1);
+            g.fillPoints([{ x: bx, y: by }, { x: bx + fw, y: by }, { x: bx + Math.max(0, fw - slant), y: by + bh }, { x: bx, y: by + bh }], true);
+        }
+        c.add(g);
+        c.add(txt(bx + 8, by + bh / 2, 'HP', font.hp, '#ffffff').setOrigin(0, 0.5));
+        c.add(txt(bx + bw - slant - 8, by + bh / 2, `${Math.max(0, member.hp)}/${member.maxHp}`, font.hp, '#ffffff').setOrigin(1, 0.5));
+
+        // 技能鈕（頭像下方）＝現有主動技能；倒下或戰鬥結束後不顯示
+        if (!dead && !opts.battleOver) {
+            const canUse = BattleFlowSystem.canUseActiveSkill(member).canUse;
+            const sw = pw, sh = ry(76), sy = ry(172);
+            const sb = scene.add.rectangle(0, sy, sw, sh, canUse ? 0x1f5fd0 : 0x2a2f3a).setOrigin(0, 0).setStrokeStyle(2, 0x000000);
+            sb.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onSkill) opts.onSkill(); });
+            const label = member.cdActiveSkill > 0 ? `冷卻 ${member.cdActiveSkill}` : '技能';
+            c.add([sb, txt(sw / 2, sy + sh / 2, label, font.skill, canUse ? '#ffffff' : '#888888').setOrigin(0.5)]);
+        }
+
+        // 面板下緣 stripH 高度預留給狀態效果圖標（S12-d）
+
+        return c;
+    }
+};

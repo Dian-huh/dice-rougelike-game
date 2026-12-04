@@ -13,6 +13,10 @@ export const HERO_DATA = {
     speedBonus: 0,
     atkCount: 1,
     armorMax: 3,
+    // 戰鬥面板用：回傳角色專屬的短標籤（面板最多顯示 3 個）
+    getPanelTags() {
+        return this.stigma > 0 ? [`聖痕 ${this.stigma}`] : [];
+    },
 
     // 🟢 新增：scope 標籤，供 BattleScene 判斷是否需要跳出目標選擇 UI
     //   SINGLE_ENEMY -> 需要指定敵方目標（若場上僅剩1隻敵人則自動選定，不用多點一次）

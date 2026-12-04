@@ -11,6 +11,7 @@ import { BattleFlowSystem } from '../systems/BattleFlowSystem.js';
 import { PauseMenu } from '../systems/PauseMenu.js';
 import { EFFECT_REGISTRY } from '../data/effectRegistry.js';
 import { fullOverlay, GAME_W, CX, X, Y, S, px } from '../config/layout.js';
+import { MemberPanel } from '../systems/MemberPanel.js';
 
 // ============================================================
 // 🟢 戰報逐行播放：遊戲邏輯仍是「一瞬間結算完」，但訊息會排隊、一句一句慢慢顯示。
@@ -42,18 +43,24 @@ const REDRAW_COST = 2;   // 棄牌重抽費用
 //   最下面一條：戰報收合列（點擊展開成向上的捲動面板）
 // ============================================================
 const L = {
-    // 成員面板：由上往下排，每位成員一格；字級單位是舊版 px()（12 → 24px）
-    memberPanel: { x: 40, y: 30, w: 800, h: 125, gap: 10, pad: 12, font: 12, lineSpacing: 4 },
-    teamBar: { x: 40, y: 440, font: 13 },          // 全隊共用資源：金幣、魔力
-    diceBoard: { x: 40, y: 475, font: 13 },        // 回合、速度骰、攻擊骰、預定骰
-    actionBtn: { x: 40, y: 675 },
-    speedRerollBtn: { x: 520, y: 675 },
-    popup: { x: 450, y: 560 },                     // 定骰/重骰確認/隊友指定視窗的中心（UIInteractionSystem 讀 scene.popupPos）
-    pauseBtn: { x: 1700, y: 20 },
-    enemyCol: { x: 1100, y: 80, w: 960, maxH: 650, minPanelH: 120, gap: 10 },
-    hand: { centerY: 868, cardW: 220, cardH: 260, step: 240, areaW: 1840, badgeFont: 10 },
-    log: { barY: 1044, barH: 48, barW: 1840, panelX: 1060, panelY: 500, panelW: 820, panelH: 500 },
-    redrawBtn: { x: 600, y: 436 },
+    // 我方成員面板：左欄由上往下，每位一格；stripH＝下緣預留給狀態圖標的高度（S12-d）；font 單位為實際像素
+    memberPanel: { x: 8, y: 8, w: 410, h: 158, gap: 6, stripH: 32,
+        font: { name: 15, initial: 44, stat: 18, tag: 16, hp: 17, skill: 16 } },
+    diceBoard: { x: 470, y: 8, font: 12 },          // S12-c 會被行動序條取代
+    manaText: { x: 28, y: 506, font: 14 },
+    // 圓形按鈕／資訊圈：x、y 是圓心，r 半徑，font 實際像素
+    actionBtn: { x: 140, y: 620, r: 78, font: 22 },
+    speedRerollBtn: { x: 285, y: 627, r: 38, font: 15 },
+    redrawBtn: { x: 62, y: 742, r: 40, font: 17 },
+    deckCircle: { x: 81, y: 862, r: 38, font: 17 },
+    goldCircle: { x: 81, y: 975, r: 38, font: 17 },
+    discardCircle: { x: 1843, y: 992, r: 42, font: 17 },
+    popup: { x: 960, y: 540 },                     // 定骰/重骰確認/隊友指定視窗的中心
+    pauseBtn: { x: 1211, y: 10 },
+    enemyCol: { x: 480, y: 130, w: 1000, maxH: 560, minPanelH: 120, gap: 10 },   // 暫時位置，S12-b 會整個重做
+    hand: { centerY: 895, cardW: 220, cardH: 260, step: 240, areaW: 1584, startX: 277, badgeFont: 10 },
+    // 戰報：右側把手＋抽屜面板；單行字幕放在敵人區與手牌之間
+    log: { ticker: { x: 960, y: 712, w: 920, h: 44 }, tabY: 900, panelX: 1160, panelY: 420, panelW: 720, panelH: 520 }
 };
 
 export class BattleScene extends Phaser.Scene {
@@ -111,14 +118,17 @@ export class BattleScene extends Phaser.Scene {
         this.popupPos = L.popup;            // 供 UIInteractionSystem 的彈出視窗定位
         this._memberPanels = [];
         this._skillPickerMember = null;     // 定骰選擇器目前替誰選
-        this.teamBarText = this.add.text(L.teamBar.x, L.teamBar.y, '', { fontSize: px(L.teamBar.font), fill: '#4efa7b' });
+        this.teamBarText = this.add.text(L.manaText.x, L.manaText.y, '', { fontSize: px(L.manaText.font), fill: '#66aaff' });
         this.diceBoardText = this.add.text(L.diceBoard.x, L.diceBoard.y, '', {
-            fontSize: px(L.diceBoard.font), fill: '#00ffff', align: 'center', backgroundColor: '#222', padding: { x: S(10), y: S(8) }
+            fontSize: px(L.diceBoard.font), fill: '#00ffff', backgroundColor: '#222', padding: { x: S(10), y: S(8) }
         });
+        this.deckCircle = this.createInfoCircle(L.deckCircle, '牌庫');
+        this.goldCircle = this.createInfoCircle(L.goldCircle, '金幣');
+        this.discardCircle = this.createInfoCircle(L.discardCircle, '棄牌');
         this.createChatLogUI();
-         // 按鈕區（主動技能按鈕改放在各成員面板上）
-        this.actionBtn = this.createButton(L.actionBtn.x, L.actionBtn.y, '🎲 擲攻擊骰並結算', () => this.resolveAttackPhase());
-        this.redrawBtn = this.createButton(L.redrawBtn.x, L.redrawBtn.y, `🔄 棄牌重抽 (${REDRAW_COST}費)`, () => this.redrawHand());
+        // 按鈕區（主動技能按鈕在各成員面板上）
+        this.actionBtn = this.createRoundButton(L.actionBtn, '擲攻擊骰\n並結算', 0xcc2222, () => this.resolveAttackPhase());
+        this.redrawBtn = this.createRoundButton(L.redrawBtn, `${REDRAW_COST}費\n棄牌`, 0x2a6a9a, () => this.redrawHand());
         this._dicePickerOnChosen = null;
         this.dicePickerSession = UIInteractionSystem.createDicePickerSession(
             this,
@@ -278,7 +288,13 @@ export class BattleScene extends Phaser.Scene {
 
         const m = member || this.hero;
         const lines = this.collectHeroStatuses(m);
-        const body = lines.length > 0 ? lines.join('\n') : '目前沒有任何狀態效果。';
+        const stats = [
+            `速度加值：+${CombatSystem.getEffectiveSpeedBonus(m)}`,
+            `回復量：x${(m.healRatio || 0) + (m.battleHealBonus || 0)}`,
+            ...(m.startBlock ? [`開局格擋：+${m.startBlock}`] : [])
+        ];
+        const body = `【數值】\n${stats.join('　')}\n\n【狀態】\n` +
+            (lines.length > 0 ? lines.join('\n') : '目前沒有任何狀態效果。');
 
         const container = this.add.container(0, 0).setDepth(1800);
         // 全螢幕點擊層：點任何地方關閉，同時避免點穿到底下的按鈕/手牌
@@ -287,7 +303,7 @@ export class BattleScene extends Phaser.Scene {
         // 詳情從被點的那個成員面板的位置往下展開
         const P = L.memberPanel;
         const idx = Math.max(0, this.party.indexOf(m));
-        const x = P.x, y = P.y + idx * (P.h + P.gap), w = P.w, pad = 24;
+        const x = P.x + P.w + 12, y = P.y + idx * (P.h + P.gap), w = 720, pad = 24;
         const title = this.add.text(0, 0, `📋 ${m.name} 目前狀態`, { fontSize: px(15), fill: '#ffcc00' });
         const text = this.add.text(0, 0, body, {
             fontSize: px(13), fill: '#eeeeee', wordWrap: { width: w - pad * 2 }, lineSpacing: S(6)
@@ -437,21 +453,30 @@ export class BattleScene extends Phaser.Scene {
         this._logContent = null;
 
         const bar = this.add.container(0, 0).setDepth(1200).setVisible(false);   // 教學結束後才顯示
-        const barBg = this.add.rectangle(CX, cfg.barY, cfg.barW, cfg.barH, 0x0f0f14, 0.92)
-            .setStrokeStyle(S(1), 0x444455)
-            .setInteractive({ useHandCursor: true })
-            .on('pointerdown', () => this.toggleLogPanel());
-        const left = CX - cfg.barW / 2 + 16;
-        this._logBarLabel = this.add.text(left, cfg.barY, '', { fontSize: px(12), fill: '#ffcc00', padding: { x: 0, y: 2 } }).setOrigin(0, 0.5);
-        this._logBarText = this.add.text(left + 230, cfg.barY, '', {
-            fontSize: px(12), fill: '#cccccc', wordWrap: { width: cfg.barW - 420 }, maxLines: 1, padding: { x: 0, y: 2 }
+
+        // 單行字幕：最新一句戰報＋跳過鈕。有新訊息時出現，閒置數秒後淡出（見 _pokeTicker）
+        const t = cfg.ticker;
+        const group = this.add.container(0, 0).setAlpha(0);
+        const tickerBg = this.add.rectangle(t.x, t.y, t.w, t.h, 0x0f0f14, 0.88)
+            .setOrigin(0, 0.5).setStrokeStyle(S(1), 0x444455);
+        this._logBarText = this.add.text(t.x + 16, t.y, '', {
+            fontSize: px(12), fill: '#cccccc', wordWrap: { width: t.w - 200 }, maxLines: 1, padding: { x: 0, y: 2 }
         }).setOrigin(0, 0.5);
-        this._skipBtn = this.add.text(CX + cfg.barW / 2 - 16, cfg.barY, '⏩ 跳過', {
+        this._skipBtn = this.add.text(t.x + t.w - 12, t.y, '⏩ 跳過', {
             fontSize: px(12), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(3) }
         }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true })
           .on('pointerdown', () => this._skipLogPlayback())
           .setVisible(false);
-        bar.add([barBg, this._logBarLabel, this._logBarText, this._skipBtn]);
+        group.add([tickerBg, this._logBarText, this._skipBtn]);
+        this._tickerGroup = group;
+
+        // 右側收納把手：點擊展開／收起完整戰報
+        this._logBarLabel = this.add.text(GAME_W - 14, cfg.tabY, '◀', {
+            fontSize: '40px', fill: '#ffcc00', backgroundColor: '#222', align: 'center', padding: { x: 10, y: 16 }
+        }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => this.toggleLogPanel());
+        bar.add([group, this._logBarLabel]);
+
         if (this.input.keyboard) {
             this._skipKeyHandler = () => this._skipLogPlayback();
             this.input.keyboard.on('keydown-SPACE', this._skipKeyHandler);
@@ -459,6 +484,27 @@ export class BattleScene extends Phaser.Scene {
 
         this.logContainer = bar;   // 沿用舊欄位名稱：appendLog 以它判斷 UI 是否已建立
         this._refreshLogBarLabel();
+    }
+
+    // 把手：未讀數顯示在箭頭下方；展開時把手貼在面板左緣
+    _refreshLogBarLabel() {
+        if (!this._logBarLabel) return;
+        const unread = (!this._logExpanded && this._logUnread > 0) ? `\n●${this._logUnread}` : '';
+        this._logBarLabel.setText(`${this._logExpanded ? '▶' : '◀'}${unread}`);
+        this._logBarLabel.setX(this._logExpanded ? L.log.panelX - 6 : GAME_W - 14);
+    }
+
+    // 字幕出現並重新計時；播放中不淡出，播完（_onLogIdle）才開始倒數
+    _pokeTicker() {
+        if (!this._tickerGroup || !this._logBarText || !this._logBarText.text) return;
+        this.tweens.killTweensOf(this._tickerGroup);
+        this._tickerGroup.setAlpha(1);
+        if (this._tickerTimer) this._tickerTimer.remove(false);
+        this._tickerTimer = this.time.delayedCall(4000, () => {
+            this._tickerTimer = null;
+            if (this._logBusy() || !this._tickerGroup) return;
+            this.tweens.add({ targets: this._tickerGroup, alpha: 0, duration: 400 });
+        });
     }
 
     // 🟢 顯示戰報列（在教學結束或確認已看過教學後呼叫）
@@ -480,11 +526,6 @@ export class BattleScene extends Phaser.Scene {
         // 🟢 只有「攻擊骰結算序列」的訊息才排隊慢慢播；出牌、技能、提示等其他訊息即時顯示
         if (!this._sequenceActive && !this._logBusy()) { this._revealLog(entry); return; }
 
-        // 玩家操作觸發的結算序列：播放期間自動展開戰報面板（播完由 _onLogIdle 收起）
-        if (this._sequenceActive && !this._logExpanded && this._logSpeed !== 'instant') {
-            this._openLogPanel();
-            this._logAutoOpened = true;
-        }
         this._logQueue.push(entry);
         this._updateSkipBtn();
         this._pumpLog();
@@ -501,6 +542,7 @@ export class BattleScene extends Phaser.Scene {
         const colors = { player: '#4efa7b', enemy: '#ff8888', simultaneous: '#ffffff', system: '#ffcc00' };
         const line = entry.sender === 'simultaneous' ? `⚡ ${entry.msg} ｜ ${entry.rightMsg}` : entry.msg;
         if (this._logBarText) this._logBarText.setText(line.replace(/\s*\n\s*/g, ' ')).setColor(colors[entry.sender] || '#cccccc');
+        this._pokeTicker();
 
         if (this._logExpanded && this._logContent) {
             const wasAtBottom = this._logScroll >= this._logMaxScroll() - 4;
@@ -551,6 +593,7 @@ export class BattleScene extends Phaser.Scene {
     _onLogIdle() {
         this._sequenceActive = false;
         this._flushUI();
+        this._pokeTicker();
         if (this._logAutoOpened) {
             this._logAutoOpened = false;
             if (this._logExpanded) this._closeLogPanel();
@@ -731,6 +774,8 @@ export class BattleScene extends Phaser.Scene {
 
     // 🟢 清除戰報 UI，避免切換場景後殘留
     removeChatLogUI() {
+        if (this._tickerTimer) { this._tickerTimer.remove(false); this._tickerTimer = null; }
+        if (this._tickerGroup) this.tweens.killTweensOf(this._tickerGroup);
         if (this._logTimer) { this._logTimer.remove(false); this._logTimer = null; }
         this._logPlaying = false;
         this._logQueue = [];
@@ -744,12 +789,42 @@ export class BattleScene extends Phaser.Scene {
         this._logBarLabel = null;
         this._logBarText = null;
         this._skipBtn = null;
+        this._tickerGroup = null;
     }
 
     createButton(x, y, text, callback) {
         return this.add.text(x, y, `[ ${text} ]`, {
             fontSize: px(15), fill: '#00ffff', backgroundColor: '#222', padding: { x: S(6), y: S(4) }
         }).setInteractive({ useHandCursor: true }).on('pointerdown', callback);
+    }
+
+    // 圓形按鈕：cfg = { x, y, r, font }；回傳 container（含 circleObj / labelObj / baseColor）
+    createRoundButton(cfg, label, color, callback) {
+        const c = this.add.container(cfg.x, cfg.y);
+        const circle = this.add.circle(0, 0, cfg.r, color).setStrokeStyle(3, 0xffffff, 0.8);
+        circle.setInteractive(new Phaser.Geom.Circle(cfg.r, cfg.r, cfg.r), Phaser.Geom.Circle.Contains);
+        if (circle.input) circle.input.cursor = 'pointer';
+        circle.on('pointerdown', callback);
+        const text = this.add.text(0, 0, label, {
+            fontSize: `${cfg.font}px`, fill: '#ffffff', align: 'center', lineSpacing: 4
+        }).setOrigin(0.5);
+        c.add([circle, text]);
+        c.circleObj = circle;
+        c.labelObj = text;
+        c.baseColor = color;
+        return c;
+    }
+
+    // 資訊圈（牌庫、金幣、棄牌）：只顯示不互動，setValue 更新數字
+    createInfoCircle(cfg, title) {
+        const c = this.add.container(cfg.x, cfg.y);
+        const circle = this.add.circle(0, 0, cfg.r, 0x333344).setStrokeStyle(2, 0x666688);
+        const text = this.add.text(0, 0, `${title}\n0`, {
+            fontSize: `${cfg.font}px`, fill: '#ffffff', align: 'center', lineSpacing: 2
+        }).setOrigin(0.5);
+        c.add([circle, text]);
+        c.setValue = (v) => text.setText(`${title}\n${v}`);
+        return c;
     }
 
     openDicePicker(title, onChosen) {
@@ -861,11 +936,8 @@ export class BattleScene extends Phaser.Scene {
         const rerollsLeft = BattleFlowSystem.getSpeedRerollsRemaining(this.team);
         if (rerollsLeft <= 0) return;
 
-        this.speedRerollBtn = this.add.text(L.speedRerollBtn.x, L.speedRerollBtn.y, `[ 🔄 重骰速度骰 (剩餘${rerollsLeft}次) ]`, {
-            fontSize: px(12), fill: '#66ccff', backgroundColor: '#222', padding: { x: S(6), y: S(4) }
-        }).setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => {
-            if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()|| this._stepPaused) return;
+        this.speedRerollBtn = this.createRoundButton(L.speedRerollBtn, `重骰\n速度\n×${rerollsLeft}`, 0x2a6a9a, () => {
+            if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy() || this._stepPaused) return;
             BattleFlowSystem.consumeSpeedReroll(this.team);
             const alive = this.party.filter(m => m.hp > 0);
             alive.forEach(m => { m.speedRoll = Phaser.Math.Between(1, 6); });
@@ -892,7 +964,7 @@ export class BattleScene extends Phaser.Scene {
         const { cardW, cardH, step, areaW, centerY } = L.hand;
         const actualStep = n > 1 ? Math.min(step, (areaW - cardW) / (n - 1)) : 0;
         const totalW = cardW + (n - 1) * actualStep;
-        const startX = 150;
+        const startX = L.hand.startX;
 
         hand.forEach((card, index) => {
             const owner = CardPlaySystem.getOwner(card, this.party, this.hero);
@@ -1083,11 +1155,13 @@ export class BattleScene extends Phaser.Scene {
     }
 
     _refreshRedrawBtn() {
-        if (!this.redrawBtn || !this.redrawBtn.active) return;
+        const b = this.redrawBtn;
+        if (!b || !b.active) return;
         const pool = this.team || this.hero;
         const usable = !this._redrawUsedThisTurn && (pool.mana || 0) >= REDRAW_COST;
-        this.redrawBtn.setText(`[ 🔄 棄牌重抽 (${REDRAW_COST}費${this._redrawUsedThisTurn ? '，本回合已用' : ''}) ]`);
-        this.redrawBtn.setColor(usable ? '#00ffff' : '#666666');
+        b.circleObj.setFillStyle(usable ? b.baseColor : 0x333333);
+        b.labelObj.setText(this._redrawUsedThisTurn ? `${REDRAW_COST}費\n已用` : `${REDRAW_COST}費\n棄牌`);
+        b.labelObj.setColor(usable ? '#ffffff' : '#888888');
     }
 
 // ============================================================
@@ -1321,23 +1395,21 @@ export class BattleScene extends Phaser.Scene {
     }
 
     _drawUI() {
-        const lastDiceText = this.battleCtx.lastActionDice !== null ? `上次攻擊骰: [ ${this.battleCtx.lastActionDice} ]` : '攻擊骰: 未擲骰';
         const speedText = this.party.filter(m => m.hp > 0)
             .map(m => this.party.length > 1 ? `${m.name}[${CombatSystem.getMemberSpeed(m)}]` : `[ ${CombatSystem.getMemberSpeed(m)} ]`).join(' ');
-        const overrides = this.party.filter(m => m.hp > 0 && m.overrideDice != null)
-            .map(m => `${this.party.length > 1 ? m.name + '→' : ''}${m.overrideDice}`);
-        const overrideText = overrides.length > 0 ? `\n預定骰: ${overrides.join('　')}` : '';
 
+        // 上次攻擊骰、預定骰文字已移除：戰報有記錄，預定骰改為頭像上的徽章
         this.diceBoardText.setText(
             `【第 ${this.turnCount} 回合】\n` +
-            `🎲 速度骰：玩家 ${speedText}\n` +
-            `${lastDiceText}${overrideText}\n` +
-            `📚 抽牌堆 ${this.deckSys.drawPile.length}　🗑️ 棄牌堆 ${this.deckSys.discardPile.length}`
-
+            `🎲 速度骰：玩家 ${speedText}`
         );
 
         const pool = this.team || this.hero;
-        this.teamBarText.setText(`💰 金幣: ${pool.gold || 0}　💧 魔力: ${pool.mana || 0}/${CombatSystem.getTeamMaxMana()}`);
+        this.teamBarText.setText(`魔力:${pool.mana || 0}/${CombatSystem.getTeamMaxMana()}`);
+        this.goldCircle.setValue(pool.gold || 0);
+        this.deckCircle.setValue(this.deckSys.drawPile.length);
+        this.discardCircle.setValue(this.deckSys.discardPile.length);
+
         this._refreshRedrawBtn();
         this._drawMemberPanels();
 
@@ -1345,7 +1417,7 @@ export class BattleScene extends Phaser.Scene {
         this.renderEnemyUI();
     }
 
-    // 🟢 S10.5：成員面板（整隊由上往下排開）。點面板看狀態詳情；右上角是該成員自己的主動技能按鈕
+    // 成員面板（左欄由上往下）。點面板看狀態詳情；頭像下的技能鈕是該成員自己的主動技能
     _drawMemberPanels() {
         (this._memberPanels || []).forEach(p => p.destroy());
         this._memberPanels = [];
@@ -1364,45 +1436,13 @@ export class BattleScene extends Phaser.Scene {
         });
 
         this.party.forEach((m, i) => {
-            const dead = m.hp <= 0;
-            const isTargeted = multi && !dead && (allTargeted || targeted.has(m.id));
-            const c = this.add.container(P.x, P.y + i * (P.h + P.gap));
-
-            const bg = this.add.rectangle(0, 0, P.w, P.h, dead ? 0x15151a : 0x111122, 0.92)
-                .setOrigin(0, 0)
-                .setStrokeStyle(S(2), isTargeted ? 0xff5555 : (dead ? 0x333344 : 0x2a6a4a))
-                .setInteractive({ useHandCursor: true })
-                .on('pointerdown', () => this.toggleStatusPanel(m));
-
-            const effArmorMax = CombatSystem.getEffectiveArmorMax(m);
-            const armorLeft = Math.max(0, effArmorMax - (m.armorHits || 0));
-            const statusCount = this.collectHeroStatuses(m).length;
-            const lines = [
-                `${dead ? '💀 ' : ''}${m.name}${isTargeted ? '　🎯被鎖定' : ''}　HP ${m.hp}/${m.maxHp}　格擋 ${m.block || 0}　閃避 ${m.dodgeCount || 0}`,
-                `攻 ${CombatSystem.getEffectiveAtk(m)}　爆擊 +${CombatSystem.getEffectiveCritBonus(m)}　速度 +${CombatSystem.getEffectiveSpeedBonus(m)}　護甲 ${armorLeft}/${effArmorMax}${m.isVulnerable ? ' ⚠️破防' : ''}`,
-                `回復 x${(m.healRatio || 0) + (m.battleHealBonus || 0)}`
-                    + (m.startBlock ? `　開局格擋 +${m.startBlock}` : '')
-                    + (m.overrideDice != null ? `　預定骰 ${m.overrideDice}` : '')
-                    + (statusCount > 0 ? `　📋狀態x${statusCount}（點擊查看）` : '')
-            ];
-            const text = this.add.text(P.pad, P.pad, lines.join('\n'), {
-                fontSize: px(P.font), fill: dead ? '#777777' : '#4efa7b', lineSpacing: S(P.lineSpacing)
-            });
-            c.add([bg, text]);
-
-            // 該成員自己的主動技能按鈕（戰鬥結束或倒下後不顯示）
-            if (!dead && !this._battleOver) {
-                const canUse = BattleFlowSystem.canUseActiveSkill(m).canUse;
-                const label = m.cdActiveSkill > 0 ? `[ ✨ 冷卻 ${m.cdActiveSkill} ]` : '[ ✨ 主動技能 ]';
-                const btn = this.add.text(P.w - P.pad, P.pad, label, {
-                    fontSize: px(P.font + 1), fill: canUse ? '#00ffff' : '#666666',
-                    backgroundColor: '#222', padding: { x: S(6), y: S(4) }
-                }).setOrigin(1, 0).setInteractive({ useHandCursor: true })
-                  .on('pointerdown', () => this.useMemberSkill(m));
-                c.add(btn);
-            }
-
-            this._memberPanels.push(c);
+            const isTargeted = multi && m.hp > 0 && (allTargeted || targeted.has(m.id));
+            this._memberPanels.push(MemberPanel.draw(this, m, P.x, P.y + i * (P.h + P.gap), P, {
+                isTargeted,
+                battleOver: this._battleOver,
+                onClick: () => this.toggleStatusPanel(m),
+                onSkill: () => this.useMemberSkill(m)
+            }));
         });
     }
 }

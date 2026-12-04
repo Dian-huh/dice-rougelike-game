@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DeckSystem } from '../js/systems/DeckSystem.js';
+import { DeckSystem } from '../systems/DeckSystem.js';
+``
 
 const mk = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `c${i}`, ...extra }));
 function setup({ hand = [], draw = [], discard = [] }) {

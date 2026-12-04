@@ -94,6 +94,14 @@ export const SWORDSMAN_DATA = {
         this.cdActiveSkill = 1;
     },
 
+    // 戰鬥面板用：回傳角色專屬的短標籤（面板最多顯示 3 個）
+    getPanelTags() {
+        const tags = [this.stance === 'DRAWN' ? '拔刀' : '收刀'];
+        if (this.swordIntent > 0) tags.push(`劍意 ${this.swordIntent}`);
+        if (this.insightStacks > 0) tags.push('慧眼');
+        return tags;
+    },
+
     diceSkills: {
         1: {
             name: '普通攻擊',
