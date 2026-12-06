@@ -172,7 +172,7 @@ export class BattleScene extends Phaser.Scene {
         );
 
         this._pauseMenuContainer = null;   // Scene 實例會被重複使用，進場時要重置
-        this.pauseBtn = this.createButton(L.pauseBtn.x, L.pauseBtn.y, '⏸ 選單', () => this.openPauseMenu());
+        this.pauseBtn = this.createButton(L.pauseBtn.x, L.pauseBtn.y, '⏸', () => this.openPauseMenu());
         this.blessingPanelContainer = null;
         this._deckSession = null;
         this.statusPanelContainer = null;

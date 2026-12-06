@@ -63,7 +63,7 @@ export const MemberPanel = {
         }
 
         // HP 條（右端斜切）
-        const bx = rx(178), by = ry(140), bw = rx(557), bh = ry(65);
+        const bx = rx(178), by = ry(140), bw = rx(550), bh = ry(65);
         const slant = bh * 0.4;
         const g = scene.add.graphics();
         g.fillStyle(0x0a0a0a, 1);
@@ -84,25 +84,25 @@ export const MemberPanel = {
             const ey = ry(208), eh = ry(40), es = eh * 0.4;
             const para = (px, py, pw, ph, s) => [{ x: px + s, y: py }, { x: px + pw, y: py }, { x: px + pw - s, y: py + ph }, { x: px, y: py + ph }];
 
-            const ex = rx(178), ew = rx(292);
+            const ex = rx(178), ew = rx(305);
             const exPts = [{ x: ex, y: ey }, { x: ex + ew, y: ey }, { x: ex + ew - es, y: ey + eh }, { x: ex, y: ey + eh }];
             q.fillStyle(0x0a0a0a, 1); q.fillPoints(exPts, true);
             q.lineStyle(2, 0x33aaff, 1); q.strokePoints(exPts, true);
 
-            const apx = rx(478), apw = rx(56), apg = rx(6);
+            const apx = rx(487), apw = rx(70), apg = rx(1);
             for (let i = 0; i < 3; i++) {
                 q.fillStyle(0x1e78ff, 1);
                 q.fillPoints(para(apx + i * (apw + apg), ey, apw, eh, es), true);
             }
 
-            const gy = ry(140), gh = ry(108);
-            const guardPts = [{ x: rx(745), y: gy }, { x: rx(815), y: gy }, { x: rx(775), y: gy + gh }, { x: rx(705), y: gy + gh }];
+            const gy = ry(140), gh = ry(115);
+            const guardPts = [{ x: rx(740), y: gy }, { x: rx(810), y: gy }, { x: rx(765), y: gy + gh }, { x: rx(695), y: gy + gh }];
             q.fillStyle(0x3a3f4a, 1); q.fillPoints(guardPts, true);
             q.lineStyle(2, 0x000000, 1); q.strokePoints(guardPts, true);
 
             c.add(q);
             c.add(txt(ex + 6, ey + eh / 2, 'EX', 14, '#ffffff').setOrigin(0, 0.5));
-            c.add(txt(rx(760), gy + gh / 2, '招\n架', 17, '#999999', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
+            c.add(txt(rx(745), gy + gh / 2, ' 招\n架', 17, '#999999', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
         }
 
         // 技能鈕（頭像下方）＝現有主動技能；倒下或戰鬥結束後不顯示
