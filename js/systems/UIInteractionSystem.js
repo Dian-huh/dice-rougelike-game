@@ -36,8 +36,7 @@ export class UIInteractionSystem {
             // 🔧 改為操作 scene.enemyDisplays（BattleScene 的持久清單），
             // 不再自行渲染一份獨立副本，避免畫面上出現重複的敵人資訊
             show() {
-                // 🟢 每次都依「當下的 enemies」重建顯示，不信任可能過期的 enemyDisplays
-                //    （召喚、死亡後畫面可能還沒刷新）
+                // 🟢 每次都依「當下的 enemies」重建顯示，不信任可能過期的畫面物件
                 scene.isPickingTarget = false;
                 scene.renderEnemyUI();
 
@@ -48,12 +47,7 @@ export class UIInteractionSystem {
                 let enabled = 0;
                 scene.enemyDisplays.forEach(display => {
                     if (display.enemy.hp > 0 && this.aliveEnemies.includes(display.enemy)) {
-                        display.bg.setFillStyle(0x333355, 0.35).setStrokeStyle(S(2), 0xffff00);
-                        display.bg.removeAllListeners('pointerdown');
-                        display.bg.removeAllListeners('pointerover');
-                        display.bg.removeAllListeners('pointerout');
-                        display.bg.setInteractive({ useHandCursor: true });
-                        display.bg.on('pointerdown', () => this._onTargetChosen(display.enemy));
+                        display.pickOn(() => this._onTargetChosen(display.enemy));   // 佔位與資訊格都可點
                         enabled += 1;
                     }
                 });
@@ -67,18 +61,10 @@ export class UIInteractionSystem {
 
             hide() {
                 if (!this.isActive || !scene.enemyDisplays) return;
-
-                scene.enemyDisplays.forEach(display => {
-                    display.bg.removeAllListeners('pointerdown');
-                    display.bg.removeAllListeners('pointerover');
-                    display.bg.removeAllListeners('pointerout');
-                    display.bg.disableInteractive();
-                    display.bg.setFillStyle(0x000000, 0).setStrokeStyle(0);
-                });
-
+                scene.enemyDisplays.forEach(display => display.pickOff());
                 this.isActive = false;
-                scene.isPickingTarget = false;   // 🟢 新增：解除防呆，恢復正常重繪
-                scene.renderEnemyUI();           // 恢復正常敵方點擊狀態視窗
+                scene.isPickingTarget = false;   // 解除防呆，恢復正常重繪
+                scene.renderEnemyUI();
             },
 
             // 🔧 不再銷毀 enemyDisplays，那是 scene 的持久狀態，session 只負責解除互動
@@ -137,6 +123,57 @@ export class UIInteractionSystem {
             },
 
             destroy() {
+                if (!this.container) return;
+                this.container.destroy();
+                this.container = null;
+                scene.isPickingTarget = false;
+            }
+        };
+    }
+
+    /**
+     * 戰鬥中選隊友：直接點我方佔位（S12-b）。介面與 createAllyPickerSession 相同：onChosen(member)、onCancel()
+     * 需要 scene.partyViews / scene.renderPartyActors()（BattleScene 提供）
+     */
+    static createAllyActorPickerSession(scene, candidates, title, onChosen, onCancel) {
+        return {
+            container: null,
+            _views: [],
+
+            show() {
+                this.destroy();
+                scene.renderPartyActors();   // 依最新狀態重建（此時 isPickingTarget 仍是 false）
+                scene.isPickingTarget = true;
+
+                const pp = scene.popupPos || { x: 960, y: 540 };
+                const c = scene.add.container(0, 0).setDepth(1500);
+                this.container = c;
+                c.add(scene.add.rectangle(pp.x, pp.y, 560, 150, 0x000000, 0.9).setStrokeStyle(S(2), 0x4efa7b));
+                c.add(scene.add.text(pp.x, pp.y - 30, `${title}\n（點選我方角色）`, {
+                    fontSize: px(13), fill: '#4efa7b', align: 'center', wordWrap: { width: 520 }, lineSpacing: S(3)
+                }).setOrigin(0.5));
+                c.add(scene.add.text(pp.x, pp.y + 45, '[ 🚫 取消 ]', {
+                    fontSize: px(13), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(8), y: S(4) }
+                }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+                  .on('pointerdown', () => { this.destroy(); if (onCancel) onCancel(); }));
+
+                candidates.forEach(m => {
+                    const view = (scene.partyViews || []).find(v => v.actor === m);
+                    if (!view) return;
+                    view.pickOn(() => { this.destroy(); onChosen(m); });
+                    this._views.push(view);
+                });
+
+                // 保險：找不到任何可點的佔位時自動選第一位，避免卡死
+                if (this._views.length === 0 && candidates.length > 0) {
+                    this.destroy();
+                    onChosen(candidates[0]);
+                }
+            },
+
+            destroy() {
+                this._views.forEach(v => v.pickOff());
+                this._views = [];
                 if (!this.container) return;
                 this.container.destroy();
                 this.container = null;

@@ -5,6 +5,7 @@ import { EffectEngine } from '../../systems/EffectEngine.js';
 
 const FLAME_GLASS_DATA = Object.assign(Object.create(BASE_ENEMY), {
     id: 'flame_glass',
+    isBoss: true,
     name: '💎 烈焰琉璃',
     maxHp: 200, hp: 200, atk: 8, critBonus: 4, critChance: 0.3,
     maxCt: 4, od: 0, maxOd: 7, speedDiceSides: 15,
@@ -161,6 +162,7 @@ export const BANDIT_ENEMIES = {
     'fire_brother': Object.assign(Object.create(BASE_ENEMY), {
         id: 'fire_brother',
         name: '🔥 冰火兄弟-火',
+        isBoss: true,
         maxHp: 100, hp: 100, atk: 5, critBonus: 3, critChance: 0.15,
         ct: 0, maxCt: 3, od: 0, maxOd: 3, speedDiceSides: 10,
         linkedBreakIds: ['ice_brother'],      // 兄弟同心
@@ -194,7 +196,7 @@ export const BANDIT_ENEMIES = {
                       effect: [{ id: 'debuff_burn', n: 2, mode: 'add' }],
                       effectMsg: (c) => `🔥 ${whoLabel(c)} 的【灼燒】增加 2 層！`
                     },
-                    { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
+                    { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, icon: '⚔️', desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
                         run: (c) => {
                           c.log(`🔥 ${c.attacker.name} 發動【噴流熾炎】！`);
                           c.cs.applyDamageToTarget(c.target, c.cs.getEffectiveEnemyAtk(c.attacker), c.log, c.enemies, c.attacker);
@@ -223,6 +225,7 @@ export const BANDIT_ENEMIES = {
     'ice_brother': Object.assign(Object.create(BASE_ENEMY), {
         id: 'ice_brother',
         name: '🧊 冰火兄弟-冰',
+        isBoss: true,
         maxHp: 100, hp: 100, atk: 3, critBonus: 1, critChance: 0.15,
         ct: 0, maxCt: 3, od: 0, maxOd: 4, speedDiceSides: 10,
         linkedBreakIds: ['fire_brother'],

@@ -12,6 +12,10 @@ import { PauseMenu } from '../systems/PauseMenu.js';
 import { EFFECT_REGISTRY } from '../data/effectRegistry.js';
 import { fullOverlay, GAME_W, CX, X, Y, S, px } from '../config/layout.js';
 import { MemberPanel } from '../systems/MemberPanel.js';
+import { ActorView } from '../systems/ActorView.js';
+import { EnemyCell } from '../systems/EnemyCell.js';
+import { getIntentIcon } from '../systems/IntentIcon.js';
+import { STATUS_ICONS, STATUS_ICON_DEFAULT } from '../data/statusIcons.js';
 
 // ============================================================
 // 🟢 戰報逐行播放：遊戲邏輯仍是「一瞬間結算完」，但訊息會排隊、一句一句慢慢顯示。
@@ -46,7 +50,9 @@ const L = {
     // 我方成員面板：左欄由上往下，每位一格；stripH＝下緣預留給狀態圖標的高度（S12-d）；font 單位為實際像素
     memberPanel: { x: 8, y: 8, w: 410, h: 158, gap: 6, stripH: 32,
         font: { name: 15, initial: 44, stat: 18, tag: 16, hp: 17, skill: 16 } },
-    diceBoard: { x: 470, y: 8, font: 12 },          // S12-c 會被行動序條取代
+    // 行動序條：標籤與回合數在左，箭頭線在上，圖標一排在線下方（左邊先行動）
+    timeline: { labelX: 650, labelY: 14, turnY: 56, lineX1: 713, lineX2: 1190, lineY: 30,
+                startX: 725, iconY: 96, iconSize: 56, gap: 10 },
     manaText: { x: 28, y: 506, font: 14 },
     // 圓形按鈕／資訊圈：x、y 是圓心，r 半徑，font 實際像素
     actionBtn: { x: 140, y: 620, r: 78, font: 22 },
@@ -56,8 +62,19 @@ const L = {
     goldCircle: { x: 81, y: 975, r: 38, font: 17 },
     discardCircle: { x: 1843, y: 992, r: 42, font: 17 },
     popup: { x: 960, y: 540 },                     // 定骰/重骰確認/隊友指定視窗的中心
-    pauseBtn: { x: 1211, y: 10 },
-    enemyCol: { x: 480, y: 130, w: 1000, maxH: 560, minPanelH: 120, gap: 10 },   // 暫時位置，S12-b 會整個重做
+    pauseBtn: { x: 1225, y: 10 },
+    // 中間的角色／敵人佔位：centerY 是水平中心線；每方依「人數」置中，間距查 stepByCount（雙方共用，人數相同就對齊）
+    // x 是 1 號位的位置，dx 是每往下一位的水平位移（我方往左、敵方往右）；Boss 再乘 bossScale
+    actors: {
+        centerY: 430,
+        party: { x: 633, dx: -90 },
+        enemy: { x: 1287, dx: 90 },
+        stepByCount: [0, 0, 150, 130, 110],   // 索引＝該方人數
+        w: 140, h: 190, bossScale: 1.4
+    },
+    // 右欄敵人資訊格：right 是右緣，由上往下堆疊；Boss 用較寬的 wBoss；stripH 預留給狀態圖標
+    enemyCell: { right: 1912, y: 8, w: 292, wBoss: 480, h: 132, stripH: 32, gap: 8,
+        font: { name: 18, bar: 14, stat: 15, tag: 14, face: 52 } },
     hand: { centerY: 895, cardW: 220, cardH: 260, step: 240, areaW: 1584, startX: 277, badgeFont: 10 },
     // 戰報：右側把手＋抽屜面板；單行字幕放在敵人區與手牌之間
     log: { ticker: { x: 960, y: 712, w: 920, h: 44 }, tabY: 900, panelX: 1160, panelY: 420, panelW: 720, panelH: 520 }
@@ -93,7 +110,8 @@ export class BattleScene extends Phaser.Scene {
             enemies: this.enemies,
             playerSpeedDice: 0,
             lastActionDice: null,
-            log: (m, sender, rightMsg) => this.appendLog(m, sender, rightMsg)
+            log: (m, sender, rightMsg) => this.appendLog(m, sender, rightMsg),
+            mark: (meta) => this.markLog(meta)
         };
         CombatSystem.setBattleLog(this.battleCtx.log);
         CombatSystem.setMemberDeathHandler((member) => this.onMemberDeath(member));
@@ -101,6 +119,12 @@ export class BattleScene extends Phaser.Scene {
         this.isPickingTarget = false;
         this._attackFlowRunning = false;
         this.enemyDisplays = null;
+        this.partyViews = [];
+        this._flowTimeline = null;        // 結算期間由戰報標記驅動的行動序；null＝顯示準備階段的即時預覽
+        this._hoverMap = new Map();       // 可指到的物件 → 所屬角色（供 hover 高亮）
+        this._hoverActor = null;
+        this._timelineIcons = [];
+        this._timelineContainer = null;
         this._logEntries = [];   // 🟢 戰報歷史（已顯示的訊息）：每場戰鬥重置
         this._logQueue = [];     // 🟢 尚未顯示的訊息佇列
         this._logPlaying = false;
@@ -119,9 +143,6 @@ export class BattleScene extends Phaser.Scene {
         this._memberPanels = [];
         this._skillPickerMember = null;     // 定骰選擇器目前替誰選
         this.teamBarText = this.add.text(L.manaText.x, L.manaText.y, '', { fontSize: px(L.manaText.font), fill: '#66aaff' });
-        this.diceBoardText = this.add.text(L.diceBoard.x, L.diceBoard.y, '', {
-            fontSize: px(L.diceBoard.font), fill: '#00ffff', backgroundColor: '#222', padding: { x: S(10), y: S(8) }
-        });
         this.deckCircle = this.createInfoCircle(L.deckCircle, '牌庫');
         this.goldCircle = this.createInfoCircle(L.goldCircle, '金幣');
         this.discardCircle = this.createInfoCircle(L.discardCircle, '棄牌');
@@ -251,35 +272,44 @@ export class BattleScene extends Phaser.Scene {
     }
 
     // 收集玩家身上目前所有狀態，回傳可直接顯示的文字陣列
-    collectHeroStatuses(member) {
+    // 我方狀態：回傳 [{ icon, count, text }]，詳情面板用 text，圖標列用 icon / count
+    getHeroStatusItems(member) {
         const h = member || this.hero;
         const list = [];
-        const add = (icon, name, detail) => list.push(`${icon} ${name}：${detail}`);
+        const add = (icon, name, detail, count = null) => list.push({ icon, count, text: `${icon} ${name}：${detail}` });
 
-        if (h.poisonTurns > 0) add('🤢', '劇毒', `剩餘 ${h.poisonTurns} 次，每次行動受 3 點傷害`);
-        if (h.bleedStacks > 0) add('🩸', '流血', `${h.bleedStacks} 層，每次行動受 ${h.bleedStacks} 點傷害，之後 -1 層`);
+        if (h.poisonTurns > 0) add('🤢', '劇毒', `剩餘 ${h.poisonTurns} 次，每次行動受 3 點傷害`, h.poisonTurns);
+        if (h.bleedStacks > 0) add('🩸', '流血', `${h.bleedStacks} 層，每次行動受 ${h.bleedStacks} 點傷害，之後 -1 層`, h.bleedStacks);
         if (h.isPressured) add('😱', '威壓', '下次攻擊骰鎖定為 1，本回合無法使用主動技能');
         if (h.isVulnerable) add('⚠️', '破防', '受到的傷害 +2');
-        if (h.stigma > 0) add('🔱', '聖痕', `敵方身上 ${h.stigma} 層（聖痕卡片與技能3依層數強化）`);
+        if (h.stigma > 0) add('🔱', '聖痕', `敵方身上 ${h.stigma} 層（聖痕卡片與技能3依層數強化）`, h.stigma);
         if (h.stance !== undefined) {
-            if (h.stance === 'DRAWN') add('🗡️', '拔刀', '攻擊骰造成傷害時，對隨機敵人追加 2 次 1 點傷害');
-            else add('🛡️', '收刀', '閃避成功時，對隨機敵人反擊 5 點傷害並回復 3 點HP');
+            if (h.stance === 'DRAWN') add('🔪', '拔刀', '攻擊骰造成傷害時，對隨機敵人追加 2 次 1 點傷害');
+            else add('🌙', '收刀', '閃避成功時，對隨機敵人反擊 5 點傷害並回復 3 點HP');
         }
-        if (h.swordIntent > 0) add('💠', '劍意', `${h.swordIntent} 層（上限10；每5層使普攻/爆擊追加 1 點傷害）`);
+        if (h.swordIntent > 0) add('💠', '劍意', `${h.swordIntent} 層（上限10；每5層使普攻/爆擊追加 1 點傷害）`, h.swordIntent);
         if (h.insightStacks > 0) add('👁️', '慧眼', '下一次造成的傷害 +3');
-        if (h.forceCritThisTurn) add('🌸', '必定爆擊', '本回合攻擊必定觸發爆擊加成');
-        if (h.doubleNextAction) add('⚡', '連打', '下一次攻擊骰行動執行 2 次');
-        if (h.turnSpeedBonus > 0) add('💨', '速度加成', `本回合速度 +${h.turnSpeedBonus}`);
-        if (h.nextStigmaCardDiscount > 0) add('🎴', '借用神力', `下一張聖痕卡費用 -${h.nextStigmaCardDiscount}`);
+        if (h.forceCritThisTurn) add('💥', '必定爆擊', '本回合攻擊必定觸發爆擊加成');
+        if (h.doubleNextAction) add('⏩', '連打', '下一次攻擊骰行動執行 2 次');
+        if (h.turnSpeedBonus > 0) add('💨', '速度加成', `本回合速度 +${h.turnSpeedBonus}`, h.turnSpeedBonus);
+        if (h.nextStigmaCardDiscount > 0) add('🎴', '借用神力', `下一張聖痕卡費用 -${h.nextStigmaCardDiscount}`, h.nextStigmaCardDiscount);
         if (h.freeGoldCardsThisTurn) add('💰', '利滾利', '本回合金幣卡 0 費，每使用一張 +20 金幣');
 
         (h.activeEffects || []).forEach(entry => {
             const def = EFFECT_REGISTRY[entry.id];
             if (!def || !def.displayName || typeof def.getStatusText !== 'function') return;
             if (def.category !== 'DEBUFF_LIKE' && def.category !== 'CARD_EFFECT' && def.category !== 'DEBUFF') return;
-            list.push(`• ${def.getStatusText(entry)}`);
+            list.push({
+                icon: STATUS_ICONS[entry.id] || STATUS_ICON_DEFAULT,
+                count: entry.stacks > 0 ? entry.stacks : null,
+                text: `• ${def.getStatusText(entry)}`
+            });
         });
         return list;
+    }
+
+    collectHeroStatuses(member) {
+        return this.getHeroStatusItems(member).map(i => i.text);
     }
 
     toggleStatusPanel(member) {
@@ -328,53 +358,63 @@ export class BattleScene extends Phaser.Scene {
     }
 
     // 收集敵方身上目前所有狀態與效果，回傳可直接顯示的文字陣列
-    collectEnemyStatuses(enemy) {
+    // 敵方狀態：回傳 [{ icon, count, text, hide }]。hide＝圖標列不放（資訊格已顯示，或是 Boss 的常駐被動）
+    getEnemyStatusItems(enemy) {
         const list = [];
-        const add = (icon, name, detail) => list.push(`${icon} ${name}：${detail}`);
+        const add = (icon, name, detail, count = null, hide = false) =>
+            list.push({ icon, count, hide, text: `${icon} ${name}：${detail}` });
 
-        // 1. 基礎數值狀態
-        if (enemy.block > 0) add('🛡️', '格擋', `目前擁有 ${enemy.block} 點格擋，可吸收等量傷害`);
-        if (enemy.dodgeCount > 0) add('🌀', '閃避', `剩餘 ${enemy.dodgeCount} 次，完全免疫下一次傷害`);
-        if (enemy.isBreak) add('💫', 'Break癱瘓', '處於癱瘓狀態，受到的傷害 +2，且只能使用普通攻擊');
-        if (enemy.isOD) add('🔥', 'OD狂暴', '處於狂暴狀態，攻擊必定暴擊，受擊會減少OD值直至Break');
-        if (enemy.isFlying) add('🦅', '飛翔', '處於空中飛行狀態');
+        // 1. 基礎數值狀態（格擋、Break、OD、飛翔已在資訊格上顯示）
+        if (enemy.block > 0) add('🛡️', '格擋', `目前擁有 ${enemy.block} 點格擋，可吸收等量傷害`, null, true);
+        if (enemy.dodgeCount > 0) add('🌀', '閃避', `剩餘 ${enemy.dodgeCount} 次，完全免疫下一次傷害`, enemy.dodgeCount);
+        if (enemy.isBreak) add('💫', 'Break癱瘓', '處於癱瘓狀態，受到的傷害 +2，且只能使用普通攻擊', null, true);
+        if (enemy.isOD) add('🔥', 'OD狂暴', '處於狂暴狀態，攻擊必定暴擊，受擊會減少OD值直至Break', null, true);
+        if (enemy.isFlying) add('🦅', '飛翔', '處於空中飛行狀態', null, true);
         if (enemy.isVulnerable) add('⚠️', '破防', '受到的傷害 +2');
 
         // 2. DOT 與數值型減益 / 增益
-        if (enemy.poisonTurns > 0) add('🤢', '劇毒', `剩餘 ${enemy.poisonTurns} 回合，每次行動受 3 點傷害`);
-        if (enemy.bleedStacks > 0) add('🩸', '流血', `${enemy.bleedStacks} 層，每次行動受 ${enemy.bleedStacks} 點傷害，之後 -1 層`);
-        if (enemy.thunderSpearMark > 0) add('🔱', '雷槍印記', `${enemy.thunderSpearMark} 層，被【回收雷槍】命中時受到 5 點傷害並附加 2 層電擊`);
-        if (enemy.chargeTurns > 0) add('⚡', '衝鋒', `剩餘 ${enemy.chargeTurns} 回合，OD上限+1、暴擊加成+1`);
-        if (enemy.heroicTurns > 0) add('🌟', '英勇', `剩餘 ${enemy.heroicTurns} 回合，回合結束時獲得治療與格擋`);
-        if (enemy.rageTurns > 0) add('💢', '狂怒', `剩餘 ${enemy.rageTurns} 回合，攻擊力與速度加成各 +${enemy.rageBonus || 2}`);
-        if (enemy.nextDamageBonus > 0) add('🎯', '蓄力加傷', `下次造成的傷害提升 ${enemy.nextDamageBonus} 點`);
-        if (enemy.stolenGold > 0) add('💰', '掠奪金幣', `身上帶著 ${enemy.stolenGold} 金幣（擊敗時返還一半）`);
-        if (enemy.bountyStacks > 0) add('🏆', '懸賞犯', `擊敗後可獲得額外懸賞金 (${enemy.bountyStacks * 50} 金幣)`);
+        if (enemy.poisonTurns > 0) add('🤢', '劇毒', `剩餘 ${enemy.poisonTurns} 回合，每次行動受 3 點傷害`, enemy.poisonTurns);
+        if (enemy.bleedStacks > 0) add('🩸', '流血', `${enemy.bleedStacks} 層，每次行動受 ${enemy.bleedStacks} 點傷害，之後 -1 層`, enemy.bleedStacks);
+        if (enemy.thunderSpearMark > 0) add('📌', '雷槍印記', `${enemy.thunderSpearMark} 層，被【回收雷槍】命中時受到 5 點傷害並附加 2 層電擊`, enemy.thunderSpearMark);
+        if (enemy.chargeTurns > 0) add('🚀', '衝鋒', `剩餘 ${enemy.chargeTurns} 回合，OD上限+1、暴擊加成+1`, enemy.chargeTurns);
+        if (enemy.heroicTurns > 0) add('🌟', '英勇', `剩餘 ${enemy.heroicTurns} 回合，回合結束時獲得治療與格擋`, enemy.heroicTurns);
+        if (enemy.rageTurns > 0) add('😡', '狂怒', `剩餘 ${enemy.rageTurns} 回合，攻擊力與速度加成各 +${enemy.rageBonus || 2}`, enemy.rageTurns);
+        if (enemy.nextDamageBonus > 0) add('🎯', '蓄力加傷', `下次造成的傷害提升 ${enemy.nextDamageBonus} 點`, enemy.nextDamageBonus);
+        if (enemy.stolenGold > 0) add('💰', '掠奪金幣', `身上帶著 ${enemy.stolenGold} 金幣（擊敗時返還一半）`, enemy.stolenGold);
+        if (enemy.bountyStacks > 0) add('🏆', '懸賞犯', `擊敗後可獲得額外懸賞金 (${enemy.bountyStacks * 50} 金幣)`, enemy.bountyStacks);
 
         // 3. activeEffects 陣列中的所有效果（DEBUFF, DEBUFF_LIKE, BLESSING 等）
         (enemy.activeEffects || []).forEach(entry => {
             const def = EFFECT_REGISTRY[entry.id];
             if (!def || !def.displayName || typeof def.getStatusText !== 'function') return;
-            list.push(`• ${def.getStatusText(entry)}`);
+            list.push({
+                icon: STATUS_ICONS[entry.id] || STATUS_ICON_DEFAULT,
+                count: entry.stacks > 0 ? entry.stacks : null,
+                hide: false,
+                text: `• ${def.getStatusText(entry)}`
+            });
         });
 
-        // 4. 特殊被動 (黑龍、死骸騎士等)
+        // 4. Boss 常駐被動（只在詳情面板列出，不放圖標列）
         if (enemy.dragonPride) {
             const tenths = Math.floor((enemy.hp / enemy.maxHp) * 10);
             const redPct = Math.round(Math.min(0.9, tenths * 0.05) * 100);
             const missingTenths = Math.floor(((enemy.maxHp - enemy.hp) / enemy.maxHp) * 10);
-            add('🐉', '龍王的傲氣', `每有10%血量獲得5%減傷(目前${redPct}%)；造成傷害時血量每少10%額外給予2點傷害與2層電擊(目前+${missingTenths * 2}傷/+${missingTenths * 2}電擊)`);
+            add('🐉', '龍王的傲氣', `每有10%血量獲得5%減傷(目前${redPct}%)；造成傷害時血量每少10%額外給予2點傷害與2層電擊(目前+${missingTenths * 2}傷/+${missingTenths * 2}電擊)`, null, true);
         }
         if (enemy.id === 'corpse_knight') {
-            add('💀', '死之民的祈願', '死寂之城小怪死亡時15%機率CT上限+1、回復10%生命、獲得40格擋');
-            add('😢', '死之民的哀怨', '死寂之城小怪死亡時自身獲得 1 層易傷');
-            add('👑', '死帝的王道', enemy.hasUsedEmperorWay ? '（本場已觸發）' : '二階段血量首次歸零時重生回復10%生命、獲得100%靈體化、CT補至上限，下次必發動弒滅劍');
-            add('💥', '同歸於盡', `死亡時對全場造成自身CT數×10的制裁傷害 (目前 ${(enemy.ct || 0) * 10} 點)`);
-            add('☠️', '死神氣息', '造成傷害時44%機率給予全場(自身外)1層易傷並造成全體1點傷害');
-            add('🦴', '亡靈軍勢', '受到傷害時44%機率召喚骷髏士兵並給予攻擊者1層詛咒');
+            add('💀', '死之民的祈願', '死寂之城小怪死亡時15%機率CT上限+1、回復10%生命、獲得40格擋', null, true);
+            add('😢', '死之民的哀怨', '死寂之城小怪死亡時自身獲得 1 層易傷', null, true);
+            add('👑', '死帝的王道', enemy.hasUsedEmperorWay ? '（本場已觸發）' : '二階段血量首次歸零時重生回復10%生命、獲得100%靈體化、CT補至上限，下次必發動弒滅劍', null, true);
+            add('💥', '同歸於盡', `死亡時對全場造成自身CT數×10的制裁傷害 (目前 ${(enemy.ct || 0) * 10} 點)`, null, true);
+            add('☠️', '死神氣息', '造成傷害時44%機率給予全場(自身外)1層易傷並造成全體1點傷害', null, true);
+            add('🦴', '亡靈軍勢', '受到傷害時44%機率召喚骷髏士兵並給予攻擊者1層詛咒', null, true);
         }
-
         return list;
+    }
+
+    collectEnemyStatuses(enemy) {
+        return this.getEnemyStatusItems(enemy).map(i => i.text);
     }
 
     toggleEnemyStatusPanel(enemy) {
@@ -472,7 +512,7 @@ export class BattleScene extends Phaser.Scene {
 
         // 右側收納把手：點擊展開／收起完整戰報
         this._logBarLabel = this.add.text(GAME_W - 14, cfg.tabY, '◀', {
-            fontSize: '40px', fill: '#ffcc00', backgroundColor: '#222', align: 'center', padding: { x: 10, y: 16 }
+            fontSize: '40px', fill: '#ffcc00', backgroundColor: '#222', align: 'center', padding: { x: 10, y: 10}
         }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true })
           .on('pointerdown', () => this.toggleLogPanel());
         bar.add([group, this._logBarLabel]);
@@ -512,12 +552,6 @@ export class BattleScene extends Phaser.Scene {
         if (this.logContainer) this.logContainer.setVisible(true);
     }
 
-    _refreshLogBarLabel() {
-        if (!this._logBarLabel) return;
-        const unread = (!this._logExpanded && this._logUnread > 0) ? `  ●${this._logUnread}` : '';
-        this._logBarLabel.setText(`📜 戰報 ${this._logExpanded ? '▼' : '▲'}${unread}`);
-    }
-
     // 🟢 對外介面不變：appendLog(msg, sender, rightMsg)。訊息先進佇列，由 _pumpLog 一句一句放出
     appendLog(msg, sender = 'player', rightMsg = null) {
         if (sender !== 'simultaneous' && (msg === undefined || msg === null || msg === '')) return;
@@ -531,8 +565,117 @@ export class BattleScene extends Phaser.Scene {
         this._pumpLog();
     }
 
+    // 🟢 S12-c：無文字的「標記」項目，跟著戰報佇列排隊，播到它的時候才更新畫面（目前用於行動序）。
+    // 之後 S14 的攻擊動畫也可以用同樣方式掛在戰報順序上
+    markLog(meta) {
+        const entry = { msg: '', sender: 'marker', rightMsg: '', marker: meta };
+        // 佇列是空的（沒有訊息在播放或排隊）：直接套用，不能走 _pumpLog，
+        // 否則佇列瞬間清空會觸發 _onLogIdle，把 _sequenceActive 重設掉，後面的戰報就不再逐行排隊
+        if (!this.logContainer || !this._logBusy()) { this._revealLog(entry); return; }
+        // 已有訊息在播放或排隊：只排進佇列，輪到時由進行中的 _pumpLog 處理
+        this._logQueue.push(entry);
+    }
+
+    _applyMarker(meta) {
+        if (meta.type !== 'TURN_ORDER') return;
+        this._flowTimeline = meta.done ? null : meta;   // 結算結束後回到即時預覽
+        this._drawTimelineBar();
+    }
+
+    // ============================================================
+    // 🟢 hover 高亮：滑鼠移到角色（佔位、資訊格、意圖圖標、成員面板、行動序圖標）時，
+    // 其餘對應的畫面物件一起發亮。觸控裝置沒有 hover，整組略過。
+    // ============================================================
+    _registerHover(obj, actor) {
+        if (this.sys.game.device.input.touch) return;
+        if (this._hoverMap.size > 150) {   // 畫面常重建，順手清掉已銷毀物件
+            for (const o of [...this._hoverMap.keys()]) if (!o.active) this._hoverMap.delete(o);
+        }
+        this._hoverMap.set(obj, actor);
+        obj.on('pointerover', () => this._setHover(actor, true));
+        obj.on('pointerout', () => this._setHover(actor, false));
+    }
+
+    _setHover(actor, flag) {
+        if (flag) this._hoverActor = actor;
+        else if (this._hoverActor === actor) this._hoverActor = null;
+        this._paintHover();
+    }
+
+    // 畫面重建後呼叫：被銷毀的物件不會發出 pointerout，所以用滑鼠實際位置重新判定
+    _applyHover() {
+        if (this.sys.game.device.input.touch) {
+            this._hoverActor = null;
+        } else {
+            const over = this.input.hitTestPointer(this.input.activePointer) || [];
+            const hit = over.find(o => o.active && this._hoverMap.has(o));
+            this._hoverActor = hit ? this._hoverMap.get(hit) : null;
+        }
+        this._paintHover();
+    }
+
+    _paintHover() {
+        const a = this._hoverActor;
+        (this.partyViews || []).forEach(v => v.setHighlight(v.actor === a));
+        (this.enemyDisplays || []).forEach(d => d.view.setHighlight(d.enemy === a));
+        (this._timelineIcons || []).forEach(t => t.setHighlight(t.actor === a));
+    }
+
+    // 行動序條：結算中依標記顯示「目前與之後」的行動者（已行動的消失、目前者黃框）；其餘時間顯示即時預覽
+    _drawTimelineBar() {
+        if (this._timelineContainer) { this._timelineContainer.destroy(); this._timelineContainer = null; }
+        this._timelineIcons = [];
+        const T = L.timeline;
+        const c = this.add.container(0, 0);
+        this._timelineContainer = c;
+
+        c.add(this.add.text(T.labelX, T.labelY, '行動序', { fontSize: '28px', fill: '#ffffff' }).setOrigin(0.5, 0));
+        c.add(this.add.text(T.labelX, T.turnY, `第 ${this.turnCount} 回合`, { fontSize: '24px', fill: '#00ffff' }).setOrigin(0.5, 0));
+
+        const g = this.add.graphics();
+        g.lineStyle(4, 0xffffff, 1);
+        g.lineBetween(T.lineX1, T.lineY, T.lineX2, T.lineY);
+        g.fillStyle(0xffffff, 1);
+        g.fillTriangle(T.lineX2 + 14, T.lineY, T.lineX2 - 6, T.lineY - 10, T.lineX2 - 6, T.lineY + 10);
+        c.add(g);
+
+        const flow = this._flowTimeline;
+        const list = flow ? flow.list : AttackFlowSystem.getTimeline(this.battleCtx);
+        list.forEach((e, i) => {
+            const isEnemy = e.kind === 'enemy';
+            const isCur = !!flow && i === 0;
+            const baseW = isCur ? 5 : 2;
+            const baseC = isCur ? 0xffff00 : (isEnemy ? 0xff7777 : 0x66ccff);
+
+            const ic = this.add.container(T.startX + i * (T.iconSize + T.gap) + T.iconSize / 2, T.iconY);
+            const rect = this.add.rectangle(0, 0, T.iconSize, T.iconSize, isEnemy ? 0x6a3434 : 0x2f4f6a).setStrokeStyle(baseW, baseC);
+            const face = isEnemy ? (String(e.who.name).split(' ')[0] || '?') : String(e.who.name).charAt(0);
+            ic.add([
+                rect,
+                this.add.text(0, -2, face, { fontSize: '30px', fill: '#ffffff' }).setOrigin(0.5),
+                this.add.text(T.iconSize / 2 - 2, T.iconSize / 2 - 1, String(e.speed), {
+                    fontSize: '16px', fill: '#ffff66', backgroundColor: 'rgba(0,0,0,0.7)', padding: { x: 2, y: 0 }
+                }).setOrigin(1, 1)
+            ]);
+            rect.setInteractive();
+            this._registerHover(rect, e.who);
+            c.add(ic);
+            this._timelineIcons.push({
+                actor: e.who,
+                setHighlight: (f) => {
+                    if (!ic.active) return;
+                    ic.setScale(f ? 1.15 : 1);
+                    rect.setStrokeStyle(f ? 6 : baseW, f ? 0xffffff : baseC);
+                    if (f) c.bringToTop(ic);
+                }
+            });
+        });
+        this._applyHover();
+    }
+
     // 訊息「真正被看見」的瞬間：寫入歷史、更新收合列/面板。之後的攻擊動畫可以掛在這裡
     _revealLog(entry) {
+        if (entry.marker) { this._applyMarker(entry.marker); return; }
         if (!this._logEntries) this._logEntries = [];
         this._logEntries.push(entry);
         if (this._logEntries.length > 200) this._logEntries.shift();
@@ -556,6 +699,7 @@ export class BattleScene extends Phaser.Scene {
 
     // 每則訊息顯示後停留的時間（毫秒）：依字數與播放速度設定決定
     _logDelay(entry) {
+        if (entry.marker) return 0;
         const mult = LOG_SPEEDS[this._logSpeed].mult;
         if (!mult) return 0;
         const len = entry.msg.length + entry.rightMsg.length;
@@ -1002,60 +1146,94 @@ export class BattleScene extends Phaser.Scene {
     // 總高超過可用空間時整組等比例縮小，避免壓到下方手牌
     // ============================================================
 
+    // ============================================================
+    // 🟢 S12-b：敵人 = 中間的佔位（ActorView，含意圖圖標）＋右欄資訊格（EnemyCell）
+    // 只顯示存活敵人，死亡後剩下的往上補位；Boss（isBoss）佔位放大、資訊格加寬
+    // enemyDisplays 的每一項：{ enemy, view, cell, pickOn(cb), pickOff(), destroy() }
+    // ============================================================
     renderEnemyUI() {
         if (this.isPickingTarget) return;
-        if (this.enemyDisplays) {
-            this.enemyDisplays.forEach(d => d.container.destroy());
-        }
+        if (this.enemyDisplays) this.enemyDisplays.forEach(d => d.destroy());
         this.enemyDisplays = [];
 
-        // 🟢 只顯示存活的敵人，死亡的直接消失、不佔版面
-        const aliveEnemies = this.enemies.filter(e => e.hp > 0);
-        const { x: colX, y: colY, w, maxH, minPanelH, gap } = L.enemyCol;
-
-        let cursorY = 0;
-        aliveEnemies.forEach((enemy, idx) => {
-            const container = this.add.container(colX, colY + cursorY);
-
-            const status = `HP: ${enemy.hp}/${enemy.maxHp}`;   // 存活才會被列進來，不用再判斷已擊倒
-            const extraStatusLine = enemy.getStatusLine ? enemy.getStatusLine() : '';
-            const text = this.add.text(14, 8,
-                `[ 😈 ${enemy.name} #${idx + 1} ] (${status})\n` +
-                `  格擋: ${enemy.block || 0} | 攻: ${enemy.atk} | ${extraStatusLine}\n` +
-                `  速度: [ ${enemy.speedDice || 0} ] | 預告意圖: ${CombatSystem.getIntentDisplayDesc(enemy)}`,
-                { fontSize: px(12), fill: '#ff5555', lineSpacing: S(4), wordWrap: { width: w - 28 } }
-            );
-
-            const panelH = Math.max(minPanelH, Math.ceil(text.height) + 16);
-            const bg = this.add.rectangle(0, 0, w, panelH, 0x000000, 0).setOrigin(0, 0).setStrokeStyle(0);
-
-            if (!this.isPickingTarget) {
-                bg.setInteractive({ useHandCursor: true });
-                bg.on('pointerover', () => {
-                    if (!this.isPickingTarget) bg.setStrokeStyle(S(1), 0x555577);
-                });
-                bg.on('pointerout', () => {
-                    if (!this.isPickingTarget) bg.setStrokeStyle(0);
-                });
-                bg.on('pointerdown', () => {
-                    if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
-                    this.toggleEnemyStatusPanel(enemy);
-                });
-            }
-
-            container.add([bg, text]);
-            this.enemyDisplays.push({ enemy, container, bg, text });
-            cursorY += panelH + gap;
-        });
-
-        const totalH = cursorY - gap;
-        if (totalH > maxH) {
-            const s = maxH / totalH;
-            this.enemyDisplays.forEach(d => {
-                d.container.setScale(s);
-                d.container.y = colY + (d.container.y - colY) * s;
+        const A = L.actors, C = L.enemyCell;
+        const alive = this.enemies.filter(e => e.hp > 0);
+        let cellY = C.y;
+        alive.forEach((enemy, idx) => {
+            const isBoss = !!enemy.isBoss;
+            const pos = this._actorPos('enemy', idx, alive.length);
+            const view = new ActorView(this, enemy, {
+                kind: 'enemy',
+                x: pos.x, y: pos.y,
+                w: A.w, h: A.h, scale: isBoss ? A.bossScale : 1, depth: 5 + idx   // 下方的疊在上方前面
             });
-        }
+            view.onClick = () => {
+                if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
+                this.toggleEnemyStatusPanel(enemy);
+            };
+            view.setIntent(getIntentIcon(enemy), CombatSystem.getIntentDisplayDesc(enemy));
+
+            const cellW = isBoss ? C.wBoss : C.w;
+            const cell = EnemyCell.draw(this, enemy, C.right - cellW, cellY,
+                { w: cellW, h: C.h, stripH: C.stripH, font: C.font,
+                  statusItems: this.getEnemyStatusItems(enemy).filter(i => !i.hide),
+                  onStatusClick: () => view.click() }, view);
+            cellY += C.h + C.gap;
+            view.hitObjects().forEach(o => this._registerHover(o, enemy));
+            (cell.hoverObjects || []).forEach(o => this._registerHover(o, enemy));
+
+            this.enemyDisplays.push({
+                enemy, view, cell,
+                pickOn: (cb) => view.pickOn(cb),
+                pickOff: () => view.pickOff(),
+                destroy: () => { view.destroy(); cell.destroy(); }
+            });
+        });
+        this._applyHover();
+    }
+
+    // 我方佔位（ActorView）：位置固定對應隊伍順序，倒下的留在原位變暗
+    renderPartyActors() {
+        if (this.isPickingTarget) return;
+        (this.partyViews || []).forEach(v => v.destroy());
+        this.partyViews = [];
+
+        const A = L.actors;
+        const multi = this.party.length > 1;
+        const { all, ids } = this._computeTargeted();
+        this.party.forEach((m, i) => {
+            const pos = this._actorPos('party', i, this.party.length);
+            const view = new ActorView(this, m, {
+                kind: 'member',
+                x: pos.x, y: pos.y,
+                w: A.w, h: A.h, depth: 5 + i
+            });
+            view.setTargeted(multi && m.hp > 0 && (all || ids.has(m.id)));
+            view.onClick = () => this.toggleStatusPanel(m);
+            view.hitObjects().forEach(o => this._registerHover(o, m));
+            this.partyViews.push(view);
+        });
+        this._applyHover();
+    }
+
+    // 存活敵人本回合意圖鎖定了誰（全體招式＝全員）
+    _computeTargeted() {
+        const ids = new Set();
+        let all = false;
+        this.enemies.forEach(e => {
+            const it = e.hp > 0 && e.currentIntent;
+            if (!it || it.type === 'STUNNED') return;
+            if (it.scope === 'ALL') all = true;
+            else if (it.targetId) ids.add(it.targetId);
+        });
+        return { all, ids };
+    }
+
+    // 佔位座標：side 是 'party' 或 'enemy'，i 是第幾位（0 起），n 是該方目前的人數
+    _actorPos(side, i, n) {
+        const A = L.actors;
+        const step = A.stepByCount[Math.min(n, A.stepByCount.length - 1)] || 0;
+        return { x: A[side].x + i * A[side].dx, y: A.centerY + (i - (n - 1) / 2) * step };
     }
 
     // ============================================================
@@ -1084,7 +1262,7 @@ export class BattleScene extends Phaser.Scene {
 
         // 🟢 S8：友方指定
         if (needsAlly) {
-            const allySession = UIInteractionSystem.createAllyPickerSession(
+            const allySession = UIInteractionSystem.createAllyActorPickerSession(
                 this, allyCandidates, `🤝 [${card.name}]：請選擇一名隊友`,
                 (ally) => { this.uiAllyPickerSession = null; this.finalizeCardPlay(index, card, ally); },
                 () => { this.uiAllyPickerSession = null; }
@@ -1095,7 +1273,13 @@ export class BattleScene extends Phaser.Scene {
         }
 
         if (needsTarget) {
-            // …（原本顯示敵方目標選擇 UI 的區塊不變）
+            const session = UIInteractionSystem.createTargetPickerSession(
+                this, this.enemies, aliveEnemies,
+                (target) => { this.uiTargetPickerSession = null; this.finalizeCardPlay(index, card, target, session); }
+            );
+            this.uiTargetPickerSession = session;
+            session.show();
+            return;
         }
 
         // 没有需要选择的目标，直接结算
@@ -1395,14 +1579,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     _drawUI() {
-        const speedText = this.party.filter(m => m.hp > 0)
-            .map(m => this.party.length > 1 ? `${m.name}[${CombatSystem.getMemberSpeed(m)}]` : `[ ${CombatSystem.getMemberSpeed(m)} ]`).join(' ');
-
-        // 上次攻擊骰、預定骰文字已移除：戰報有記錄，預定骰改為頭像上的徽章
-        this.diceBoardText.setText(
-            `【第 ${this.turnCount} 回合】\n` +
-            `🎲 速度骰：玩家 ${speedText}`
-        );
+        this._drawTimelineBar();
 
         const pool = this.team || this.hero;
         this.teamBarText.setText(`魔力:${pool.mana || 0}/${CombatSystem.getTeamMaxMana()}`);
@@ -1412,6 +1589,7 @@ export class BattleScene extends Phaser.Scene {
 
         this._refreshRedrawBtn();
         this._drawMemberPanels();
+        this.renderPartyActors();
 
         // 渲染每隻敵人各自獨立可互動的物件
         this.renderEnemyUI();
@@ -1426,23 +1604,19 @@ export class BattleScene extends Phaser.Scene {
         const multi = this.party.length > 1;
 
         // 被鎖定標示：存活敵人本回合意圖鎖定了誰（全體招式＝全員）
-        const targeted = new Set();
-        let allTargeted = false;
-        this.enemies.forEach(e => {
-            const it = e.hp > 0 && e.currentIntent;
-            if (!it || it.type === 'STUNNED') return;
-            if (it.scope === 'ALL') allTargeted = true;
-            else if (it.targetId) targeted.add(it.targetId);
-        });
+        const { all, ids } = this._computeTargeted();
 
         this.party.forEach((m, i) => {
-            const isTargeted = multi && m.hp > 0 && (allTargeted || targeted.has(m.id));
-            this._memberPanels.push(MemberPanel.draw(this, m, P.x, P.y + i * (P.h + P.gap), P, {
+            const isTargeted = multi && m.hp > 0 && (all || ids.has(m.id));
+            const panel = MemberPanel.draw(this, m, P.x, P.y + i * (P.h + P.gap), P, {
                 isTargeted,
                 battleOver: this._battleOver,
+                statusItems: this.getHeroStatusItems(m),
                 onClick: () => this.toggleStatusPanel(m),
                 onSkill: () => this.useMemberSkill(m)
-            }));
+            });
+            (panel.hoverObjects || []).forEach(o => this._registerHover(o, m));
+            this._memberPanels.push(panel);
         });
     }
 }

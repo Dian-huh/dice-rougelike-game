@@ -3,6 +3,8 @@
 // 尺寸由設計稿比例換算（REF_*），字級由呼叫端的 cfg.font 決定（單位：實際像素）。
 import { CombatSystem } from './CombatSystem.js';
 import { BattleFlowSystem } from './BattleFlowSystem.js';
+import { FLAGS } from '../config/flags.js';
+import { StatusStrip } from './StatusStrip.js';
 
 const REF_W = 815, REF_MAIN_H = 250;   // 設計稿（不含下方圖標區）的尺寸
 
@@ -27,6 +29,7 @@ export const MemberPanel = {
         bg.setStrokeStyle(3, opts.isTargeted ? 0xff5555 : (dead ? 0x333344 : 0x2a6a4a));
         bg.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onClick) opts.onClick(); });
         c.add(bg);
+        const hoverObjs = [bg];
 
         // 頭像（先用色塊＋首字佔位；之後也是 EX 技能按鈕，暫時不互動）
         const pw = rx(170), ph = ry(170);
@@ -75,18 +78,49 @@ export const MemberPanel = {
         c.add(txt(bx + 8, by + bh / 2, 'HP', font.hp, '#ffffff').setOrigin(0, 0.5));
         c.add(txt(bx + bw - slant - 8, by + bh / 2, `${Math.max(0, member.hp)}/${member.maxHp}`, font.hp, '#ffffff').setOrigin(1, 0.5));
 
+        // QTE 佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：EX 條（空）、AP 三格全亮、招架鈕（灰色不可點）。純視覺，沒有接任何邏輯
+        if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {
+            const q = scene.add.graphics();
+            const ey = ry(208), eh = ry(40), es = eh * 0.4;
+            const para = (px, py, pw, ph, s) => [{ x: px + s, y: py }, { x: px + pw, y: py }, { x: px + pw - s, y: py + ph }, { x: px, y: py + ph }];
+
+            const ex = rx(178), ew = rx(292);
+            const exPts = [{ x: ex, y: ey }, { x: ex + ew, y: ey }, { x: ex + ew - es, y: ey + eh }, { x: ex, y: ey + eh }];
+            q.fillStyle(0x0a0a0a, 1); q.fillPoints(exPts, true);
+            q.lineStyle(2, 0x33aaff, 1); q.strokePoints(exPts, true);
+
+            const apx = rx(478), apw = rx(56), apg = rx(6);
+            for (let i = 0; i < 3; i++) {
+                q.fillStyle(0x1e78ff, 1);
+                q.fillPoints(para(apx + i * (apw + apg), ey, apw, eh, es), true);
+            }
+
+            const gy = ry(140), gh = ry(108);
+            const guardPts = [{ x: rx(745), y: gy }, { x: rx(815), y: gy }, { x: rx(775), y: gy + gh }, { x: rx(705), y: gy + gh }];
+            q.fillStyle(0x3a3f4a, 1); q.fillPoints(guardPts, true);
+            q.lineStyle(2, 0x000000, 1); q.strokePoints(guardPts, true);
+
+            c.add(q);
+            c.add(txt(ex + 6, ey + eh / 2, 'EX', 14, '#ffffff').setOrigin(0, 0.5));
+            c.add(txt(rx(760), gy + gh / 2, '招\n架', 17, '#999999', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
+        }
+
         // 技能鈕（頭像下方）＝現有主動技能；倒下或戰鬥結束後不顯示
         if (!dead && !opts.battleOver) {
             const canUse = BattleFlowSystem.canUseActiveSkill(member).canUse;
             const sw = pw, sh = ry(76), sy = ry(172);
             const sb = scene.add.rectangle(0, sy, sw, sh, canUse ? 0x1f5fd0 : 0x2a2f3a).setOrigin(0, 0).setStrokeStyle(2, 0x000000);
             sb.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onSkill) opts.onSkill(); });
+            hoverObjs.push(sb);
             const label = member.cdActiveSkill > 0 ? `冷卻 ${member.cdActiveSkill}` : '技能';
             c.add([sb, txt(sw / 2, sy + sh / 2, label, font.skill, canUse ? '#ffffff' : '#888888').setOrigin(0.5)]);
         }
 
-        // 面板下緣 stripH 高度預留給狀態效果圖標（S12-d）
-
+        // 面板下緣：狀態效果圖標列
+        const strip = StatusStrip.draw(scene, opts.statusItems, { x: 6, y: mainH + 2, w: w - 12, h: stripH - 4 }, { onClick: opts.onClick });
+        c.add(strip);
+        hoverObjs.push(...strip.hitObjects);
+        c.hoverObjects = hoverObjs;
         return c;
     }
 };

@@ -152,6 +152,7 @@ export const DEADCITY_ENEMIES = {
     //boss--------------------------------------------------------------
     'corpse_knight': Object.assign(Object.create(BASE_ENEMY), {
             id: 'corpse_knight',
+            isBoss: true,
             name: '☠️ 死骸騎士',
             maxHp: 140, hp: 140, atk: 7, critBonus: 4, critChance: 0.15,
             ct: 0, maxCt: 4, od: 0, maxOd: 4, speedBonus: 4, speedDiceSides: 10,

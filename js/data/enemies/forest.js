@@ -34,6 +34,7 @@ const BD = {
 
 const BLACK_DRAGON_DATA = Object.assign(Object.create(BASE_ENEMY), {
     id: 'black_dragon',
+    isBoss: true,
     name: '🐉 滅世黑龍',
     maxHp: 100,
     hp: 120,

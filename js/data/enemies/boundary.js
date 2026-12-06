@@ -76,7 +76,7 @@ const BG = {
         status: [{ type: 'bleed', stacks: 3, msg: '' }]
     }),
     thunderSpear: () => ({
-        id: 'THUNDER_SPEAR', type: 'SPECIAL', consumeCt: 1, consumeCtTiming: 'before', bossHeal: true,
+        id: 'THUNDER_SPEAR', type: 'SPECIAL', consumeCt: 1, consumeCtTiming: 'before', bossHeal: true, icon: '⚔️',
         desc: '⚡ 天雷槍 (消耗1CT，執行X+1次，對隨機敵單體造成2點傷害+1層電擊+1層雷槍印記)',
         run: (c) => {
             const x = c.attacker.ct || 0;
@@ -281,6 +281,7 @@ export const BOUNDARY_ENEMIES = {
     
     'boundary_guardian': Object.assign(Object.create(BASE_ENEMY), {
         id: 'boundary_guardian',
+        isBoss: true,
         name: '⚔️ 境界衛士',
         maxHp: 150, hp: 150, atk: 4, critBonus: 3, critChance: 0.15,
         ct: 0, maxCt: 3, od: 0, maxOd: 10, speedDiceSides: 8,
@@ -314,7 +315,7 @@ export const BOUNDARY_ENEMIES = {
             if (this.pendingLightningRecall) {
                 this.pendingLightningRecall = false;
                 return {
-                    id: 'LIGHTNING_RECALL', type: 'SPECIAL', bossHeal: true, lockTarget: false,
+                    id: 'LIGHTNING_RECALL', type: 'SPECIAL', bossHeal: true, lockTarget: false,icon: '⬆️',
                     desc: '⚡ 回收雷槍 (自身CT+2，給予雷槍印記目標5點傷害與2層電擊，自身下次傷害+4)',
                     run: (c) => {
                         c.log(`⚡ ${c.attacker.name} 發動【回收雷槍】！`);

@@ -9,6 +9,7 @@ import { AttackFlowSystem } from './AttackFlowSystem.js';
 import { BattleFlowSystem } from './BattleFlowSystem.js';
 import { SaveSystem } from './SaveSystem.js';
 import { ShopSystem } from './ShopSystem.js';
+import { FLAGS } from '../config/flags.js';
 
 // ============================================================
 // 🧪 Step 0：招式新舊對照測試工具（固定隨機種子）
@@ -801,6 +802,15 @@ export const DebugSystem = {
 
         // 🧪 取得 gameState（主控台操作用，例如 DEBUG.state().team）
     state() { return gameState; },
+
+    // 🧪 切換開發用開關並立刻刷新戰鬥畫面：DEBUG.setFlag('SHOW_QTE_PLACEHOLDER', true)
+    setFlag(name, value) {
+        if (!(name in FLAGS)) { console.error('⚠️ 沒有這個開關，可用:', Object.keys(FLAGS)); return; }
+        FLAGS[name] = !!value;
+        const scene = this._game && this._game.scene.getScene('BattleScene');
+        if (scene && scene.scene.isActive()) scene.updateUI();
+        console.log(`🧪 ${name} = ${FLAGS[name]}`);
+    },
 
     // 🧪 開一輪「真正的冒險」並直接帶多人隊伍（S10 加入隊員流程完成前，用來驗收商店、存檔讀檔）
     // DEBUG.startTestRun({ party: ['hero','swordsman'], gold: 500, deckCapacity: 15 })

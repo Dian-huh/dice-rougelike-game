@@ -24,6 +24,21 @@ export const AttackFlowSystem = {
         });
     },
 
+    // 行動序預覽（準備階段）：與結算時完全相同的排序，供畫面顯示
+    getTimeline(ctx) {
+        return this._buildTimeline(ctx).map(e => ({ who: e.who, kind: e.kind, speed: e.speed }));
+    },
+
+    // 通知畫面「行動序」：目前輪到誰、之後還有誰（含目前這位）。
+    // ctx.mark 會把它排進戰報佇列，播到這一則時畫面才更新（沒有 mark 的環境，例如 DEBUG 對照測試，直接略過）
+    _markOrder(ctx, flow, done) {
+        if (typeof ctx.mark !== 'function') return;
+        const list = done ? [] : flow.queue.slice(flow.cursor - 1)
+            .filter(e => e.who.hp > 0)
+            .map(e => ({ who: e.who, kind: e.kind, speed: e.speed }));
+        ctx.mark({ type: 'TURN_ORDER', done, list });
+    },
+
     begin(ctx) {
         ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0, enemyRun: null };
         return this._nextActor(ctx);
@@ -36,6 +51,7 @@ export const AttackFlowSystem = {
         while (true) {
             const over = ctx.enemies.every(e => e.hp <= 0) || ctx.party.every(m => m.hp <= 0);
             if (over || flow.cursor >= flow.queue.length) {
+                this._markOrder(ctx, flow, true);
                 CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
                 CombatSystem.setActingMember(null);
                 ctx._flow = null;
@@ -44,6 +60,7 @@ export const AttackFlowSystem = {
 
             const entry = flow.queue[flow.cursor++];
             if (entry.who.hp <= 0) continue;   // 輪到前已死亡（含同速被先打死）：跳過
+            this._markOrder(ctx, flow, false);
 
             if (entry.kind === 'enemy') {
                 const step = this._executeEnemyAction(ctx, entry.who);
