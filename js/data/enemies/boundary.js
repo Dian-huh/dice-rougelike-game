@@ -10,7 +10,7 @@ const BG = {
         healMsg: (c) => `🙏 ${c.attacker.name} 發動【祈求加護】，回復 ${c.healed} 點HP！`
     }),
     thrust: () => ({ id: 'THRUST', type: 'ATTACK', value: 4, canCrit: true, statusEffect: { type: 'bleed', stacks: 2 }, effects: ['attack'], desc: '🗡️ 突刺 (造成4點傷害並給予流血2)' }),
-    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', scope: 'ALL', value: 4, canCrit: true, effects: ['attack'], desc: '💫 橫掃 (造成4點傷害)' }),
+    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', scope: 'ALL', value: 4, canCrit: true, effects: ['attack'], attackTo: 'party',desc: '💫 橫掃 (造成4點傷害)' }),
     ascend: () => ({
         id: 'ASCEND', type: 'BUFF', desc: '🦅 展翼 (進入飛行狀態)',
         effects: ['setFlag'], setFlag: { isFlying: true },
@@ -166,7 +166,7 @@ export const BOUNDARY_ENEMIES = {
                 return this.basicAttack();
             }
             if (this.ct >= this.maxCt) {
-                return { id: 'TRIPLE_SLASH', type: 'ATTACK', value: this.atk, hits: 3, canCrit: true, stepwise: true, consumeCt: this.maxCt, effects: ['attack'], desc: `🗡️ 連續劈砍 (消耗全部CT，造成3次${this.atk}點普攻傷害)` };
+                return { id: 'TRIPLE_SLASH', type: 'ATTACK', value: this.atk, hits: 3, canCrit: true, hitFx: { interval: 320, lastHold: 500 }, consumeCt: this.maxCt, effects: ['attack'], desc: `🗡️ 連續劈砍 (消耗全部CT，造成3次${this.atk}點普攻傷害)` };
             }
             const pool = [
                 this.basicAttack(),
@@ -267,7 +267,7 @@ export const BOUNDARY_ENEMIES = {
                 { id: 'DODGE', type: 'SPECIAL', desc: '🌀 閃避',
                   effects: ['dodge'], dodgeMsg: (c) => `🌀 ${c.attacker.name} 準備【閃避】！` 
                 },
-                { id: 'RAPID_FIRE', type: 'ATTACK', value: 1, hits: 3, canCrit: true, effects: ['attack'], desc: '🏹 連射 (造成3次1點傷害)' }
+                { id: 'RAPID_FIRE', type: 'ATTACK', value: 1, hits: 3, canCrit: true, effects: ['attack'], hitFx: { intervals: [170, 140, 110], lastHold: 300 },desc: '🏹 連射 (造成3次1點傷害)' }
             ];
             if (this.ct >= 1) {
                 pool.push({ id: 'RESUPPLY', type: 'SPECIAL', consumeCt: 1, desc: '🎯 補充箭矢 (下次造成傷害提升2點)',

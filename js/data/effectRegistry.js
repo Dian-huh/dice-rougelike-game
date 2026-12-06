@@ -66,7 +66,7 @@ export const EFFECT_REGISTRY = {
             const manaGain = entry.stacks;
             if (hero.hp - dmg > 0) {
                 const pool = ctx.team || hero;
-                hero.hp -= dmg;
+                ctx.combatSys.changeHp(hero, -dmg, 'SELF', { min: 1 });
                 pool.mana += manaGain;
                 ctx.log(`👑 [加護:暴君] 血量-${dmg}，魔力+${manaGain} (現魔力 ${pool.mana})`, 'system');
             } else {

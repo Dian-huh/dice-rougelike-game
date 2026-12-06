@@ -1,5 +1,6 @@
 // js/data/enemyTemplate.js
 import { EffectEngine } from '../systems/EffectEngine.js';
+import { CombatSystem } from '../systems/CombatSystem.js';
 /**
  * 所有怪物的基礎契約範本 (Enemy Base Interface)
  */
@@ -98,7 +99,7 @@ export const ENEMY_TEMPLATE = {
 
         // 🟢 英勇效果：回合結束時持續回復HP與格擋，並倒數
         if (this.heroicTurns > 0) {
-            this.hp = Math.min(this.maxHp, this.hp + 3);
+            CombatSystem.changeHp(this, 3, 'HEAL');
             this.block = (this.block || 0) + 2;
             safeLog(`🔥 ${this.name} 的【英勇】效果發動：回復 3 點HP、獲得 2 點格擋`);
             this.heroicTurns -= 1;
@@ -106,7 +107,7 @@ export const ENEMY_TEMPLATE = {
 
         // 🟢 新增：通用自減血量（預設0無影響，boss可設定製造時間壓力）
         if (this.selfDamagePerTurn > 0) {
-            this.hp = Math.max(1, this.hp - this.selfDamagePerTurn);   // 不因自傷致死，避免卡死
+            CombatSystem.changeHp(this, -this.selfDamagePerTurn, 'SELF', { min: 1 });   // 不因自傷致死，避免卡死
             safeLog(`💢 ${this.name} 因【自身異變】流失 ${this.selfDamagePerTurn} 點HP`);
         }
     },

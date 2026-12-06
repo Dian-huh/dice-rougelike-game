@@ -19,7 +19,7 @@ export class ActorView {
         this._tipText = '';
 
         const isEnemy = cfg.kind === 'enemy';
-        const dead = actor.hp <= 0;
+        const dead = cfg.dead ?? (actor.hp <= 0);
         const w = cfg.w * (cfg.scale || 1), h = cfg.h * (cfg.scale || 1);
         this.w = w;
         this.h = h;

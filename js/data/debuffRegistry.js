@@ -24,7 +24,7 @@ export const DEBUFF_REGISTRY = {
         getStatusText: (entry) => `電擊 x${entry.stacks} (回合開始受${entry.stacks}點傷害，魔力/CT-${entry.stacks})`,
         onTurnStart: (entity, entry, ctx) => {
             const dmg = entry.stacks;
-            entity.hp = Math.max(0, entity.hp - dmg);
+            ctx.combatSys.changeHp(entity, -dmg, 'DEBUFF');
             ctx.log(`⚡ [電擊] ${entity.name} 受到 ${dmg} 點傷害！`, 'system');
 
             const isMember = entity.maxMana !== undefined;
@@ -53,10 +53,8 @@ export const DEBUFF_REGISTRY = {
         getStatusText: (entry) => `灼燒 x${entry.stacks} (每回合開始時每有1層受到1次2點傷害，灼燒-${entry.stacks > 2 ? 2 : 1}層)`,
         onTurnStart: (entity, entry, ctx) => {
             const hits = entry.stacks;
-            for (let i = 0; i < hits; i++) {
-                entity.hp = Math.max(0, entity.hp - 2);
-            }
             const totalDmg = hits * 2;
+            ctx.combatSys.changeHp(entity, -totalDmg, 'DEBUFF');
             ctx.log(`🔥 [灼燒] ${entity.name} 有 ${hits} 層灼燒，受到 ${totalDmg} 點傷害！`, 'system');
             entry.stacks -= entry.stacks > 2 ? 2 : 1;
             if (entry.stacks <= 0) {

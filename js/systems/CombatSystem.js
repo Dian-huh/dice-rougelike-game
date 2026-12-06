@@ -120,9 +120,74 @@ export class CombatSystem {
         this._battleLog = fn;
     }
 
-    // 傷害事件：畫面層（飄字、受擊閃爍）用，沒有監聽者時完全無作用（DEBUG 對照測試不受影響）
+    // ===== 傷害事件（畫面演出用）：沒有監聽者時完全無作用，DEBUG 對照測試不受影響 =====
     static setHitListener(fn) { this._hitListener = typeof fn === 'function' ? fn : null; }
-    static emitHit(ev) { if (this._hitListener) this._hitListener(ev); }
+
+    // 顯示用狀態快照：事件發生當下，畫面該顯示的數值
+    static snapshotOf(t) {
+        const s = { hp: t.hp, block: t.block || 0, dodgeCount: t.dodgeCount || 0,
+                    armorHits: t.armorHits || 0, isVulnerable: !!t.isVulnerable };
+        if (t.od !== undefined) { s.od = t.od; s.isOD = !!t.isOD; s.isBreak = !!t.isBreak; }
+        return s;
+    }
+
+    // ev: { type:'HIT'|'HEAL'|'DODGE'|'IMMUNE', target, amount, blocked?, crit?, hold? }
+    // hold（這一擊之後的停留 ms）優先序：ev 自帶 > 招式 hitFx > 攻擊者 hitInterval > null（場景用預設值）
+    static emitHit(ev) {
+        if (!this._hitListener) return;
+        ev.snap = this.snapshotOf(ev.target);
+        if (ev.hold === undefined) ev.hold = this._resolveHold();
+        this._hitListener(ev);
+    }
+
+    static emitHold(ms) { if (this._hitListener && ms > 0) this._hitListener({ type: 'HOLD', ms }); }
+
+    static _resolveHold() {
+        const p = this._fxProfile;
+        if (!p) return null;
+        const i = p.idx++;
+        const fx = p.fx || {};
+        if (Array.isArray(fx.intervals) && fx.intervals.length) return fx.intervals[Math.min(i, fx.intervals.length - 1)];
+        if (fx.interval != null) return fx.interval;
+        if (p.owner && p.owner.hitInterval != null) return p.owner.hitInterval;
+        return null;
+    }
+
+    // 演出設定的作用範圍：一次招式／技能／卡片。可巢狀（亡靈突襲讓小怪各自出手）
+    static beginFx(owner, fx) {
+        (this._fxStack = this._fxStack || []).push(this._fxProfile || null);
+        this._fxProfile = { owner, fx: fx || null, idx: 0 };
+    }
+    static endFx() {
+        const p = this._fxProfile;
+        this._fxProfile = (this._fxStack && this._fxStack.length) ? this._fxStack.pop() : null;
+        if (p && p.idx > 0 && p.fx && p.fx.lastHold) this.emitHold(p.fx.lastHold);   // 重擊延遲：整招結束後多停一下
+    }
+
+    // 受擊相關戰報行：畫面已用飄字與血條表達，所以這些行不佔時間（節奏由 hold 決定）
+    static _hitLog(log, msg) {
+        if (typeof log !== 'function') return;
+        this._compactLog = true;
+        try { log(msg); } finally { this._compactLog = false; }
+    }
+    static isCompactLog() { return !!this._compactLog; }
+
+    // 統一的 HP 增減入口（持續傷害、回合開始負面狀態、治療、自傷…）：改血量並發出畫面事件
+    // kind 僅供辨識來源；opts.min＝血量下限（自傷不致死用 1）；opts.silent＝不發事件；
+    // opts.hold 預設 0（節奏由戰報行決定）；傳 { hold: undefined } 則走招式 hitFx 的節奏
+    // 注意：不做死亡結算（與原本直接寫 hp 的行為一致）
+    static changeHp(target, delta, kind = 'OTHER', opts = {}) {
+        const before = target.hp;
+        target.hp = Math.min(target.maxHp, Math.max(opts.min ?? 0, before + delta));
+        const real = target.hp - before;
+        if (real !== 0 && !opts.silent) {
+            this.emitHit({
+                type: real < 0 ? 'HIT' : 'HEAL', target, amount: Math.abs(real), blocked: 0,
+                crit: !!opts.crit, kind, hold: ('hold' in opts) ? opts.hold : 0
+            });
+        }
+        return real;
+    }
 
     // 烈焰琉璃：每次CT值變動時50%機率給予對方2層冰結
     static onEnemyCtChanged(enemy) {
@@ -200,7 +265,7 @@ export class CombatSystem {
                 hero.armorHits = hero.armorMax || 0;
                 hero.isVulnerable = true;
                 safeLog(`⚠️ ${hero.name} 受到猛烈衝擊，護甲歸零並進入【破防】狀態！`);
-                this.applyDamageToTarget(hero, dmg, safeLog, enemies, fused);
+                this.applyDamageToTarget(hero, dmg, safeLog, enemies, fused, { crit: true });
             });
             return fused
         }
@@ -253,7 +318,12 @@ export class CombatSystem {
 
         // 🟢 MoveRunner 分流：有 effects / run 宣告的招式走通用執行器，其餘維持下方舊 if 鏈
         if (Array.isArray(intent.effects) || typeof intent.run === 'function') {
-            yield* MoveRunner.executeSteps(this, attacker, target, intent, safeLog, enemies, pausable);
+            this.beginFx(attacker, intent.hitFx);
+            try {
+                yield* MoveRunner.executeSteps(this, attacker, target, intent, safeLog, enemies, pausable);
+            } finally {
+                this.endFx();
+            }
             return;
         }
 
@@ -331,7 +401,7 @@ export class CombatSystem {
         // 1. 🌀 閃避判定
         if (target.dodgeCount && target.dodgeCount > 0) {
             target.dodgeCount -= 1;
-            if (logCallback) logCallback(`🌀 發動【閃避】！完全免疫本次 ${rawDmg} 點傷害`);
+            this._hitLog(logCallback, `🌀 發動【閃避】！完全免疫本次 ${rawDmg} 點傷害`);
             this.emitHit({ type: 'DODGE', target, amount: rawDmg });
             if (typeof target.onDodgeSuccess === 'function') {
                 target.onDodgeSuccess(enemies, logCallback, this);
@@ -349,7 +419,7 @@ export class CombatSystem {
             const exceptTags = target.damageImmuneExceptTags || (spiritEntry ? ['聖痕'] : []);
             const isExempt = tags.some(t => exceptTags.includes(t));
             if (!isExempt && Math.random() < immuneChance) {
-                if (logCallback) logCallback(`👻 ${target.name} 【靈體化】生效，免疫本次 ${rawDmg} 點傷害！`);
+                this._hitLog(logCallback, `👻 ${target.name} 【靈體化】生效，免疫本次 ${rawDmg} 點傷害！`);
                 this.emitHit({ type: 'IMMUNE', target, amount: rawDmg });
                 return;
             }
@@ -465,8 +535,8 @@ export class CombatSystem {
             finalDmg = hpBefore - newHp;
             target.hp = newHp;
             let detailStr = logDetails.length > 0 ? ` (${logDetails.join(', ')})` : '';
-            if (logCallback) logCallback(`💥 造成 ${finalDmg} 點傷害${detailStr} (剩餘 ${target.hp}/${target.maxHp} HP)`);
-            this.emitHit({ type: 'HIT', target, amount: finalDmg, blocked: blockedAmount });
+            this._hitLog(logCallback, `💥 造成 ${finalDmg} 點傷害${detailStr} (剩餘 ${target.hp}/${target.maxHp} HP)`);
+            this.emitHit({ type: 'HIT', target, amount: finalDmg, blocked: blockedAmount, crit: !!opts.crit });
             this.checkPhaseTransition(target, logCallback);
             if (wasAliveBefore && target.hp <= 0) {
                 this._handleEnemyDeath(target, attacker || this.getActingMember(), logCallback, enemies, { cause: 'DAMAGE' });
@@ -483,7 +553,7 @@ export class CombatSystem {
                 }
             }
         } else {
-            if (logCallback) logCallback(`🛡️ 傷害被完全抵銷！`);
+            this._hitLog(logCallback, `🛡️ 傷害被完全抵銷！`);
             this.emitHit({ type: 'HIT', target, amount: 0, blocked: blockedAmount });
         }
     }
@@ -584,7 +654,7 @@ export class CombatSystem {
         if (target.id === 'corpse_knight' && (target.phase || 1) >= 2 && !target.hasUsedEmperorWay) {
             target.hasUsedEmperorWay = true;
             const reviveHp = Math.max(1, Math.floor(target.maxHp * 0.1));
-            target.hp = reviveHp;
+            this.changeHp(target, reviveHp, 'REVIVE');
             target.damageImmuneChance = 1.0;
             EffectEngine.addStacks(target, 'spirit_form', 1);
             target.ct = target.maxCt;
@@ -597,7 +667,7 @@ export class CombatSystem {
         // 復活（怨氣：不限次數，40%機率）
         if (target.reviveChance && Math.random() < target.reviveChance) {
             const reviveHp = Math.max(1, Math.round(target.maxHp * (target.reviveHpRatio || 0.5)));
-            target.hp = reviveHp;
+            this.changeHp(target, reviveHp, 'REVIVE');
             safeLog(`💫 ${target.name} 觸發【怨氣】，以 ${reviveHp} 點HP復活！`);
             return;
         }
@@ -639,7 +709,7 @@ export class CombatSystem {
             if (ally) {
                 if (eff.ct) ally.ct = Math.min(ally.maxCt, (ally.ct || 0) + eff.ct);
                 if (eff.block) ally.block = (ally.block || 0) + eff.block;
-                if (eff.heal) ally.hp = Math.min(ally.maxHp, ally.hp + eff.heal);
+                if (eff.heal) this.changeHp(ally, eff.heal, 'HEAL');
                 safeLog(`💀 ${target.name} 的【回歸死城】發動：${ally.name} CT+${eff.ct || 0}、格擋+${eff.block || 0}、回復${eff.heal || 0}！`);
             }
         }
@@ -656,7 +726,7 @@ export class CombatSystem {
                 if (Math.random() < 0.15) {
                     knight.maxCt = (knight.maxCt || 0) + 1;
                     const healHp = Math.floor(knight.maxHp * 0.1);
-                    knight.hp = Math.min(knight.maxHp, knight.hp + healHp);
+                    this.changeHp(knight, healHp, 'HEAL');
                     knight.block = (knight.block || 0) + 40;
                     safeLog(`🙏 【死之民的祈願】發動！${knight.name} CT上限+1(現為 ${knight.maxCt})，回復 ${healHp} 點HP，獲得 40 點格擋！`);
                 }
@@ -716,7 +786,7 @@ export class CombatSystem {
         const shockLayers = shockEntry ? shockEntry.stacks : 0;
         const healAmount = (bleedLayers + shockLayers)*4;
         if (healAmount <= 0) return;
-        attacker.hp = Math.min(attacker.maxHp, attacker.hp + healAmount);
+        this.changeHp(attacker, healAmount, 'HEAL');
         logCallback(`🩸⚡ ${attacker.name} 汲取流血與電擊之力，回復 ${healAmount} 點HP！`);
     }
 
@@ -751,7 +821,7 @@ export class CombatSystem {
     // 🟢 S8-b：治療量由「施法者 source」的回復量與加護決定，套用到 target 身上
     static applyHealTo(target, baseHeal, logCallback, source = target) {
         const actualHeal = baseHeal * (source.healRatio + source.battleHealBonus) + EffectEngine.getHealBonus(source);
-        target.hp = Math.min(target.maxHp, target.hp + actualHeal);
+        this.changeHp(target, actualHeal, 'HEAL');
         const who = (target === source) ? '' : `${target.name} `;
         if (logCallback) logCallback(`💚 ${who}回復 ${actualHeal} 點 HP (現有 ${target.hp}/${target.maxHp})`);
     }
@@ -760,19 +830,12 @@ export class CombatSystem {
         this.applyHealTo(hero, baseHeal, logCallback, hero);
     }
 
-
-    static applyHealToHero(hero, baseHeal, logCallback) {
-        const actualHeal = baseHeal * (hero.healRatio + hero.battleHealBonus) + EffectEngine.getHealBonus(hero);
-        hero.hp = Math.min(hero.maxHp, hero.hp + actualHeal);
-        if (logCallback) logCallback(`💚 回復 ${actualHeal} 點 HP (現有 ${hero.hp}/${hero.maxHp})`);
-    }
-
     static tickActionDOT(entity, log) {
         Object.values(DOT_TYPES).forEach(dot => {
             const stacks = entity[dot.stacksField] || 0;
             if (stacks <= 0) return;
             const dmg = dot.getDamage(entity);
-            entity.hp = Math.max(0, entity.hp - dmg);
+            this.changeHp(entity, -dmg, 'DOT');
             entity[dot.stacksField] -= 1;
             log(`${dot.icon} 【${dot.label}】發作，${entity.name} 受到 ${dmg} 點傷害 (剩餘 ${entity[dot.stacksField]} 回合)`);
         });
@@ -863,7 +926,7 @@ export class CombatSystem {
         const safeLog = typeof logCallback === 'function' ? logCallback : console.log;
         const dmg = (attacker.atk || 0) + (attacker.critBonus || 0);
         safeLog(`💥 ${attacker.name} 引爆自身，對 ${target.name} 造成 ${dmg} 點爆擊傷害！`);
-        this.applyDamageToTarget(target, dmg, safeLog, enemies, attacker);
+        this.applyDamageToTarget(target, dmg, safeLog, enemies, attacker, { crit: true });
         if (attacker.hp > 0) {   // 防呆：造成傷害過程若已被反擊等機制殺死，避免二次死亡結算
             attacker.hp = 0;
             this._handleEnemyDeath(attacker, null, safeLog, enemies, { cause: 'SELF_DESTRUCT' });

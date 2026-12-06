@@ -87,7 +87,8 @@ export class DeckSystem {
             burnout: cardDef.burnout || false,
             ownerId,                              // 🟢 S3：卡片持有者（＝角色 id）
             __source: 'reward',
-            __defId: cardDef.id
+            __defId: cardDef.id,
+            hitFx: cardDef.hitFx,
         };
     }
 

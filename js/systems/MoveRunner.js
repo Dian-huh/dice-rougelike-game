@@ -19,24 +19,10 @@ export class MoveRunner {
         return typeof v === 'function' ? v(ctx) : v;
     }
 
-    // 這個招式是否在每一擊之間暫停（逐段扣血）。招式明確寫 stepwise 時以它為準；
-    // 否則：多段（hits>1／damage 陣列）、全體對隊伍逐人打、run 寫成 generator 者自動逐段
+    // 邏輯是否在每一擊之間真正暫停。畫面演出已改由戰報標記驅動，所以預設不暫停；
+    // 只有需要「停下來等玩家輸入」的招式（日後的 QTE 彈反）才明確寫 stepwise: true
     static isStepwise(intent) {
-        if (!intent) return false;
-        if (intent.stepwise !== undefined) return !!intent.stepwise;
-        if (typeof intent.run === 'function'
-            && Object.prototype.toString.call(intent.run) === '[object GeneratorFunction]') return true;
-        const effects = intent.effects || [];
-        if (effects.includes('attack') || effects.includes('damage')) {
-            const h = intent.hits;
-            if (typeof h === 'function' || (typeof h === 'number' && h > 1)) return true;
-        }
-        if (effects.includes('damage')) {
-            if (Array.isArray(intent.damage) && intent.damage.length > 1) return true;
-            const to = intent.damageTo || intent.to;
-            if (to === 'party' || to === 'allies') return true;
-        }
-        return false;
+        return !!(intent && intent.stepwise === true);
     }
 
     // 這個招式是否有「對玩家方」的效果（決定要不要鎖定目標）。intent.lockTarget 可明確覆寫

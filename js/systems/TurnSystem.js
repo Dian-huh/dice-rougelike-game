@@ -16,7 +16,7 @@ export class TurnSystem {
                 const who = members.length > 1 ? `${hero.name} ` : '';
                 log(`🛡️ [開局被動發動] ${who}獲得 ${hero.startBlock} 點格擋！`, 'system');
             }
-            EffectEngine.runHook('onTurnStart', hero, { log, team: CombatSystem.getTeam() });
+            EffectEngine.runHook('onTurnStart', hero, {combatSys: CombatSystem, log, team: CombatSystem.getTeam() });
         });
 
         enemies.forEach(enemy => {
@@ -25,7 +25,7 @@ export class TurnSystem {
             if (turnCount > 1 && typeof enemy.onTurnEnd === 'function') {
                 enemy.onTurnEnd((m) => log(m, 'system'));
             }
-            EffectEngine.runHook('onTurnStart', enemy, { log: (m) => log(m, 'system') });
+            EffectEngine.runHook('onTurnStart', enemy, {combatSys: CombatSystem, log: (m) => log(m, 'system') });
             enemy.speedDice = Phaser.Math.Between(1, enemy.speedDiceSides || 6) + CombatSystem.getEffectiveEnemySpeedBonus(enemy);
             enemy.currentIntent = enemy.getIntent(turnCount, enemy.speedDice, enemy);
             enemy.currentIntent = CombatSystem.applyStunOverride(enemy, enemy.currentIntent);

@@ -21,7 +21,8 @@ export const MemberPanel = {
         const ry = (v) => v * (mainH / REF_MAIN_H);
         const txt = (tx, ty, str, size, fill, extra = {}) =>
             scene.add.text(tx, ty, str, { fontSize: `${size}px`, fill, ...extra });
-        const dead = member.hp <= 0;
+        const sv = (k) => (opts.shown && opts.shown[k] !== undefined) ? opts.shown[k] : member[k];   // 序列播放中以「顯示狀態」為準
+        const dead = sv('hp') <= 0;
         const c = scene.add.container(x, y);
 
         // 底板：點擊開狀態詳情；被敵人鎖定時紅框
@@ -42,14 +43,14 @@ export const MemberPanel = {
 
         // 數值兩行
         const effArmorMax = CombatSystem.getEffectiveArmorMax(member);
-        const armorLeft = Math.max(0, effArmorMax - (member.armorHits || 0));
+        const armorLeft = Math.max(0, effArmorMax - (sv('armorHits') || 0));
         const sx0 = rx(182);
         const statFill = dead ? '#777777' : '#ffffff';
         c.add(txt(sx0, ry(14),
             `攻擊力:${CombatSystem.getEffectiveAtk(member)} 爆擊:+${CombatSystem.getEffectiveCritBonus(member)}`,
             font.stat, statFill));
         c.add(txt(sx0, ry(72),
-            `格擋:${member.block || 0} 閃避:${member.dodgeCount || 0} 護甲值:${armorLeft}/${effArmorMax}${member.isVulnerable ? '⚠️' : ''}`,
+            `格擋:${sv('block') || 0} 閃避:${sv('dodgeCount') || 0} 護甲值:${armorLeft}/${effArmorMax}${sv('isVulnerable') ? '⚠️' : ''}`,
             font.stat, statFill));
 
         // 角色專屬標籤（爆擊右側）：最多 3 個，其餘收成 +N；放不下的字會被截斷
@@ -82,11 +83,12 @@ export const MemberPanel = {
             }
             hpText.setText(`${Math.max(0, Math.round(v))}/${member.maxHp}`);
         };
-        const fromHp = opts.fromHp ?? member.hp;
+        const hpNow = sv('hp');
+        const fromHp = opts.fromHp ?? hpNow;
         showHp(fromHp);
-        if (fromHp !== member.hp) {
+        if (fromHp !== hpNow) {
             const hpTween = scene.tweens.addCounter({
-                from: fromHp, to: member.hp, duration: 260, ease: 'Sine.easeOut',
+                from: fromHp, to: hpNow, duration: opts.hpMs ?? 260, ease: 'Sine.easeOut',
                 onUpdate: (t) => showHp(t.getValue())
             });
             c.once('destroy', () => hpTween.stop());   // 面板重建時停掉，避免畫到已銷毀的物件

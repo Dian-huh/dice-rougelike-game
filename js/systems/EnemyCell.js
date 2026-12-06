@@ -8,6 +8,7 @@ export const EnemyCell = {
     /** cfg: { w, h, stripH, font:{ name, bar, stat, tag, face, statusItems, onStatusClick } }；回傳 container（原點在左上角） */
     draw(scene, enemy, x, y, cfg, view) {
         const { w, h, stripH, font } = cfg;
+        const sv = (k) => (cfg.shown && cfg.shown[k] !== undefined) ? cfg.shown[k] : enemy[k];
         const mainH = h - stripH;
         const c = scene.add.container(x, y);
         const T = (tx, ty, str, size, fill, extra = {}) =>
@@ -24,8 +25,8 @@ export const EnemyCell = {
 
         // 狀態標籤蓋在頭像下緣
         const tags = [];
-        if (enemy.isOD) tags.push('🔥OD狂暴');
-        if (enemy.isBreak) tags.push('💫Break');
+        if (sv('isOD')) tags.push('🔥OD狂暴');
+        if (sv('isBreak')) tags.push('💫Break');
         if (enemy.isFlying) tags.push('🦅飛行');
         if (tags.length > 0) {
             c.add(scene.add.text(8, 4 + pic - 2, tags.join('\n'), {
@@ -52,24 +53,25 @@ export const EnemyCell = {
             fill.setScale(Math.max(r, 0.0001), 1).setVisible(r > 0);
             hpTxt.setText(`${Math.max(0, Math.round(v))}/${enemy.maxHp}`);
         };
-        const fromHp = cfg.fromHp ?? enemy.hp;
+        const hpNow = sv('hp');
+        const fromHp = cfg.fromHp ?? hpNow;
         showHp(fromHp);
-        if (fromHp !== enemy.hp) {
+        if (fromHp !== hpNow) {
             const hpTween = scene.tweens.addCounter({
-                from: fromHp, to: enemy.hp, duration: 260, ease: 'Sine.easeOut',
+                from: fromHp, to: hpNow, duration: cfg.hpMs ?? 260, ease: 'Sine.easeOut',
                 onUpdate: (t) => showHp(t.getValue())
             });
             c.once('destroy', () => hpTween.stop());
         }
         cy += bh + 3;
 
-        const r1 = T(tx, cy, `格擋 ${enemy.block || 0}　攻 ${CombatSystem.getEffectiveEnemyAtk(enemy)}`, font.stat, '#ffcccc');
+        const r1 = T(tx, cy, `格擋 ${sv('block') || 0}　攻 ${CombatSystem.getEffectiveEnemyAtk(enemy)}`, font.stat, '#ffcccc');
         c.add(r1);
         cy += r1.height;
 
         const res = [];
         if (enemy.maxCt > 0) res.push(`CT ${enemy.ct || 0}/${enemy.maxCt}`);
-        if (enemy.maxOd > 0) res.push(`OD ${enemy.od || 0}/${enemy.maxOd}`);
+        if (enemy.maxOd > 0) res.push(`OD ${sv('od') || 0}/${enemy.maxOd}`);
         if (res.length > 0) c.add(T(tx, cy, res.join('　'), font.stat, '#aaccff'));
 
         // 下緣：狀態效果圖標列（格擋、Break、OD、飛翔已在上方顯示，由呼叫端濾掉）

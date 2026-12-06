@@ -120,7 +120,12 @@ export class CardPlaySystem {
 
         // 执行卡牌的 onPlay hook，传递 scene 参数以便卡片调用 UI 方法
         if (card.onPlay) {
-            card.onPlay(hero, target, CombatSystem, deckSys, (m) => appendLogFn(m, 'player'), scene);
+            CombatSystem.beginFx(hero, card.hitFx);
+            try {
+                card.onPlay(hero, target, CombatSystem, deckSys, (m) => appendLogFn(m, 'player'), scene);
+            } finally {
+                CombatSystem.endFx();
+            }
         }
 
         CombatSystem.closeFirstStrikeWindow(hero);   // 🟢 這次出牌結束，關閉先發制人視窗

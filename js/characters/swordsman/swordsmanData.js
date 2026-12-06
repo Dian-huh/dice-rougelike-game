@@ -114,7 +114,7 @@ export const SWORDSMAN_DATA = {
                     log(`🌸 [花風・薄紅舞] 本回合必定爆擊生效！`);
                 }
                 log(`⚔️ 觸發 [1:普通攻擊] 造成 ${atkVal} 點傷害`);
-                combatSys.applyDamageToTarget(enemy, atkVal, log);
+                combatSys.applyDamageToTarget(enemy, atkVal, log, null, null, { crit: !!hero.forceCritThisTurn });
                 applyPursuitBonus(hero, enemy, combatSys, log);
                 applyDrawnStanceBonus(hero, enemies, combatSys, log);
             }
@@ -138,7 +138,7 @@ export const SWORDSMAN_DATA = {
                     // 千紫萬紅：造成單體爆擊傷害；劍意>=2時，劍意-2，再給予目標(劍意-2後層數)次1點傷害
                     const critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + insightBonus;
                     log(`💥 觸發 [技能1:千紫萬紅] 造成 ${critDmg} 點爆擊傷害`);
-                    combatSys.applyDamageToTarget(enemy, critDmg, log);
+                    combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { crit: true });
 
                     if ((hero.swordIntent || 0) >= 2) {
                         addSwordIntent(hero, -2);
@@ -162,7 +162,7 @@ export const SWORDSMAN_DATA = {
                 const insightBonus = consumeInsightBonus(hero, log);
                 const critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + insightBonus;
                 log(`💥 觸發 [3:爆擊攻擊] 造成 ${critDmg} 點傷害！`);
-                combatSys.applyDamageToTarget(enemy, critDmg, log);
+                combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { crit: true });
                 applyPursuitBonus(hero, enemy, combatSys, log);
                 applyDrawnStanceBonus(hero, enemies, combatSys, log);
             }
@@ -190,11 +190,11 @@ export const SWORDSMAN_DATA = {
                     if ((hero.swordIntent || 0) >= 3) {
                         addSwordIntent(hero, -3);
                         log(`💥 觸發 [技能2:清風明月] 劍意-3 (現為 ${hero.swordIntent} 層)，升級為對全體造成 ${dmg} 點爆擊傷害！`);
-                        aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log));
+                        aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { crit: true }));
                     } else {
                         const target = aliveEnemies[0];
                         log(`💥 觸發 [技能2:清風明月] 劍意不足3層，僅對單體造成 ${dmg} 點爆擊傷害`);
-                        if (target) combatSys.applyDamageToTarget(target, dmg, log);
+                        if (target) combatSys.applyDamageToTarget(target, dmg, log, null, null, { crit: true });
                     }
 
                     let ctReducedCount = 0;
@@ -228,7 +228,7 @@ export const SWORDSMAN_DATA = {
                     addSwordIntent(hero, 1);
                     const dmg = combatSys.getEffectiveCritBonus(hero) + (hero.swordIntent || 0) + insightBonus;
                     log(`💥 觸發 [技能3:蝴蝶刃・屠龍] 造成 ${dmg} 點傷害`);
-                    combatSys.applyDamageToTarget(enemy, dmg, log);
+                    combatSys.applyDamageToTarget(enemy, dmg, log, null, null, { crit: true });
                     hero.stance = 'DRAWN';
                     hero.insightStacks = Math.min(1, (hero.insightStacks || 0) + 1);
                     log(`🗡️ 切換至【拔刀】狀態，獲得【慧眼】`);
@@ -249,7 +249,8 @@ export const SWORDSMAN_DATA = {
                     if (insightBonus > 0 && enemy.hp > 0) {
                         const critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);;
                         log(`👁️ 慧眼被消耗，追加 ${critDmg} 點爆擊傷害！`);
-                        combatSys.applyDamageToTarget(enemy, critDmg, log);
+                        combatSys.emitHold(300);
+                        combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { crit: true });
                     }
                     hero.stance = 'SHEATHED';
                     log(`🗡️ 切換至【收刀】狀態`);

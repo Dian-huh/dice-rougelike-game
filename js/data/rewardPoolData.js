@@ -278,7 +278,7 @@ const CARD_IAIDO_SLASH = {
 
         const aliveEnemies = scene.enemies.filter(e => e.hp > 0);
         log(`⚔️ 效果發動：對敵方全體造成 ${dmg} 點傷害！(蓄勢${stacks}層)`);
-        aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log));
+        aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { crit: true }));
 
         if (stanceEntry) {
             hero.activeEffects = hero.activeEffects.filter(e => e !== stanceEntry);
@@ -424,7 +424,7 @@ const BASE_REWARD_CARDS = [
             const hpBefore = hero.hp;
             const overflow = Math.max(0, (hpBefore + actualHeal) - hero.maxHp);
 
-            hero.hp = Math.min(hero.maxHp, hpBefore + actualHeal);
+            combatSys.changeHp(hero, actualHeal, 'HEAL');
             log(`💧 效果發動：回復 ${actualHeal} 點 HP (基礎回復 ${baseHeal}，聖痕層數 ${hero.stigma || 0})`);
 
             if (overflow > 0) {
@@ -505,7 +505,7 @@ const BASE_REWARD_CARDS = [
         //    並讓所有讀取 hero.atk 的地方（diceSkills 1/3/4/6 等）改成 hero.atk + hero.battleAtkBonus，
         //    同時把 battleAtkBonus 加進 CombatSystem.resetBattleScopedStats() 的清空清單。
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            hero.hp = Math.max(1, hero.hp - 10);
+            combatSys.changeHp(hero, -10, 'SELF', { min: 1 });
             hero.battleCritBonus += 4;
             hero.battleAtkBonus = (hero.battleAtkBonus || 0) + 4;
             log(`💢 效果發動：自傷 10 點，攻擊力與爆擊增益 +4 (本場戰鬥內)`);
@@ -621,7 +621,7 @@ const BASE_REWARD_CARDS = [
             const dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
             const aliveEnemies = scene.enemies.filter(e => e.hp > 0);
             log(`💥 效果發動：對敵方全體造成 ${dmg} 點爆擊傷害！`);
-            aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { tags: ['聖痕'] }));
+            aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { tags: ['聖痕'], crit: true }));
             hero.stigma += 3;
             log(`🔱 敵方附加 3 層聖痕 (現為 ${hero.stigma} 層)`);
         }
@@ -685,7 +685,7 @@ const BASE_REWARD_CARDS = [
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
             const team = combatSys.getTeam() || hero;
-            hero.hp = Math.max(1, hero.hp - 3);
+            combatSys.changeHp(hero, -3, 'SELF', { min: 1 });
             team.mana += 3;
             log(`🩸 效果發動：扣除3點血量，獲得3點魔力`);
         }
@@ -709,7 +709,7 @@ const BASE_REWARD_CARDS = [
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
             const team = combatSys.getTeam() || hero;
-            hero.hp = Math.max(1, hero.hp - 3);
+            combatSys.changeHp(hero, -3, 'SELF', { min: 1 });
             deckSys.drawCard();
             deckSys.drawCard();
             team.mana += 1;

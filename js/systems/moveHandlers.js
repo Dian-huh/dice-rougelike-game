@@ -87,9 +87,11 @@ function applyStatusEntry(ctx, t, entry) {
 MOVE_HANDLERS.attack = function* (ctx, intent) {
     const { cs, attacker, target, log, enemies } = ctx;
     const hitCount = R(intent.hits, ctx) || 1;
+    // 目標由 attackTo 決定（預設 'hero'＝單一鎖定目標；全體招式寫 attackTo: 'party'）
+    const targets = (ctx.targets && ctx.targets.length) ? ctx.targets : [target];
 
     for (let i = 0; i < hitCount; i++) {
-        if (target.hp <= 0) break;
+        if (targets.every(t => t.hp <= 0)) break;
         if (i > 0 && ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
 
         let baseDmg = (R(intent.value, ctx) || attacker.atk || 0) + EffectEngine.getLiveStatBonus(attacker, 'atk');
@@ -104,13 +106,15 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
             log(`💥 【${intent.desc || '攻擊'}】觸發暴擊！`);
         }
 
-        if (intent.trueDamage || intent.unblockable) {
-            const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1));
-            target.hp = Math.max(0, target.hp - trueDmg);
-            log(`⚡ ${attacker.name} 使用【${intent.desc}】，造成 ${trueDmg} 點無視防禦與閃避的真實傷害！`);
-            cs.emitHit({ type: 'HIT', target, amount: trueDmg, blocked: 0 });
-        } else {
-            cs.applyDamageToTarget(target, baseDmg, log, enemies, attacker);
+        for (const t of targets) {
+            if (t.hp <= 0) continue;
+            if (intent.trueDamage || intent.unblockable) {
+                const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1));
+                cs.changeHp(t, -trueDmg, 'TRUE', { hold: undefined, crit: !!isCrit });
+                log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！`);
+            } else {
+                cs.applyDamageToTarget(t, baseDmg, log, enemies, attacker, { crit: !!isCrit });
+            }
         }
     }
 
@@ -118,7 +122,7 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
         cs.stealGold(attacker, target, attacker.stealOnAttackAmount || 0, log);
     }
 
-    if (intent.statusEffect) applyStatusEntry(ctx, target, intent.statusEffect);
+    if (intent.statusEffect) targets.forEach(t => applyStatusEntry(ctx, t, intent.statusEffect));
     if (intent.id === 'DIVE') attacker.isFlying = false;
 };
 
@@ -134,7 +138,11 @@ MOVE_HANDLERS.damage = function* (ctx, intent) {
     };
     const shared = perTarget ? null : resolveStrikes();
     const hits = R(intent.hits, ctx) || 1;
-    const opts = R(intent.damageOpts, ctx) || {};
+    const baseOpts = R(intent.damageOpts, ctx) || {};
+    const crit = intent.crit !== undefined
+        ? !!R(intent.crit, ctx)
+        : (typeof intent.damage === 'function' && intent.damage.isCrit === true);   // 直接用 critDamage 的招式自動算爆擊
+    const opts = crit ? { ...baseOpts, crit: true } : baseOpts;
     ctx.dmg = (shared || resolveStrikes(ctx.targets[0]))[0];
     say(ctx, 'damage');
     let struck = false;   // 已打出第一擊後，之後每一擊之前才暫停（含換目標）
@@ -167,7 +175,7 @@ MOVE_HANDLERS.heal = (ctx, intent) => {
         const amount = R(intent.heal, ctx);
         const before = t.hp;
         const healed = Math.max(0, Math.min(t.maxHp - before, amount));
-        t.hp = before + healed;
+        ctx.cs.changeHp(t, healed, 'HEAL');
         ctx.healed = healed;
         ctx.overflow = amount - healed;
         ctx.healTarget = t;
@@ -276,7 +284,12 @@ MOVE_HANDLERS.selfLoss = (ctx, intent) => {
     const loss = R(intent.selfLoss, ctx) || {};
     const mins = R(intent.selfLossMin, ctx) || {};
     const a = ctx.attacker;
-    Object.keys(loss).forEach(k => { a[k] = Math.max(mins[k] || 0, (a[k] || 0) - R(loss[k], ctx)); });
+    Object.keys(loss).forEach(k => {
+        const min = mins[k] || 0;
+        const n = R(loss[k], ctx);
+        if (k === 'hp') ctx.cs.changeHp(a, -n, 'SELF', { min });
+        else a[k] = Math.max(min, (a[k] || 0) - n);
+    });
     say(ctx, 'selfLoss');
 };
 MOVE_HANDLERS.selfLoss.defaultTo = 'self';

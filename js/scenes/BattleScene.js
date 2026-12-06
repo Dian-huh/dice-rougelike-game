@@ -37,6 +37,7 @@ function loadLogSpeed() {
 }
 
 const REDRAW_COST = 2;   // 棄牌重抽費用
+const HIT_HOLD_DEFAULT = 250;   // 每一擊之後的預設停留 ms
 
 // ============================================================
 // 🟢 戰鬥畫面版面（1920x1080）：所有位置集中在這裡，之後調版面只改這張表
@@ -115,10 +116,14 @@ export class BattleScene extends Phaser.Scene {
         };
         CombatSystem.setBattleLog(this.battleCtx.log);
         CombatSystem.setMemberDeathHandler((member) => this.onMemberDeath(member));
-        this._pendingHits = [];          // 待播放的傷害事件（畫面刷新時一次播出）
+        this._pendingHits = [];          // 非序列（出牌等）的傷害事件，下次畫面刷新時一起播
         this._hpShown = new Map();       // 角色 → 上次畫面顯示的血量（血條補間用）
-        this._anchorCache = new Map();   // 角色 → 最後一次繪製的位置（死亡的敵人沒有佔位，飄字靠它定位）
-        CombatSystem.setHitListener((ev) => this._pendingHits.push(ev));
+        this._anchorCache = new Map();   // 角色 → 最後繪製位置（死亡敵人沒有佔位，飄字靠它定位）
+        this._display = null;            // 序列播放期間的顯示狀態覆蓋層：角色 → 受擊後狀態快照
+        this._fxSkipping = false;
+        this._pumpScheduled = false;
+        CombatSystem.setHitListener((ev) =>
+            this.markLog(ev.type === 'HOLD' ? { type: 'HOLD', ms: ev.ms } : { type: 'HIT', ev }));
         this.events.once('shutdown', () => CombatSystem.setHitListener(null));
 
         // 🟢 新增：目標選擇 / 攻擊骰結算狀態機相關旗標
@@ -561,30 +566,32 @@ export class BattleScene extends Phaser.Scene {
     // 🟢 對外介面不變：appendLog(msg, sender, rightMsg)。訊息先進佇列，由 _pumpLog 一句一句放出
     appendLog(msg, sender = 'player', rightMsg = null) {
         if (sender !== 'simultaneous' && (msg === undefined || msg === null || msg === '')) return;
-        const entry = { msg: String(msg ?? ''), sender, rightMsg: rightMsg == null ? '' : String(rightMsg) };
+        const entry = { msg: String(msg ?? ''), sender, rightMsg: rightMsg == null ? '' : String(rightMsg), compact: CombatSystem.isCompactLog() };
         if (!this.logContainer) { this._revealLog(entry); return; }   // 戰報 UI 尚未建立/已移除：只記錄，不排隊
         // 🟢 只有「攻擊骰結算序列」的訊息才排隊慢慢播；出牌、技能、提示等其他訊息即時顯示
         if (!this._sequenceActive && !this._logBusy()) { this._revealLog(entry); return; }
 
         this._logQueue.push(entry);
         this._updateSkipBtn();
-        this._pumpLog();
+        this._schedulePump();
     }
 
     // 🟢 S12-c：無文字的「標記」項目，跟著戰報佇列排隊，播到它的時候才更新畫面（目前用於行動序）。
     // 之後 S14 的攻擊動畫也可以用同樣方式掛在戰報順序上
     markLog(meta) {
         const entry = { msg: '', sender: 'marker', rightMsg: '', marker: meta };
-        // 佇列是空的（沒有訊息在播放或排隊）：直接套用，不能走 _pumpLog，
-        // 否則佇列瞬間清空會觸發 _onLogIdle，把 _sequenceActive 重設掉，後面的戰報就不再逐行排隊
-        if (!this.logContainer || !this._logBusy()) { this._revealLog(entry); return; }
-        // 已有訊息在播放或排隊：只排進佇列，輪到時由進行中的 _pumpLog 處理
+        if (!this.logContainer) { this._revealLog(entry); return; }
+        const timed = this._sequenceActive && this._markerDelay(entry) > 0;
+        // 沒有訊息在播放／排隊、也不需要佔時間：直接套用
+        if (!this._logBusy() && !timed) { this._revealLog(entry); return; }
         this._logQueue.push(entry);
+        this._schedulePump();
     }
 
     _applyMarker(meta) {
-        if (meta.type !== 'TURN_ORDER') return;
-        this._flowTimeline = meta.done ? null : meta;   // 結算結束後回到即時預覽
+        if (meta.type === 'HIT') { this._applyHitMarker(meta.ev); return; }
+        if (meta.type !== 'TURN_ORDER') return;   // HOLD：只佔時間，沒有畫面動作
+        this._flowTimeline = meta.done ? null : meta;
         this._drawTimelineBar();
     }
 
@@ -705,7 +712,8 @@ export class BattleScene extends Phaser.Scene {
 
     // 每則訊息顯示後停留的時間（毫秒）：依字數與播放速度設定決定
     _logDelay(entry) {
-        if (entry.marker) return 0;
+        if (entry.marker) return this._markerDelay(entry);
+        if (entry.compact) return 0;
         const mult = LOG_SPEEDS[this._logSpeed].mult;
         if (!mult) return 0;
         const len = entry.msg.length + entry.rightMsg.length;
@@ -735,6 +743,47 @@ export class BattleScene extends Phaser.Scene {
         }
     }
 
+    _fxOn() { return LOG_SPEEDS[this._logSpeed].mult > 0 && !this._fxSkipping; }
+    _fxScale() { return LOG_SPEEDS[this._logSpeed].mult || 1; }
+    _hpMs() { return Math.round(260 * this._fxScale()); }
+
+    _markerDelay(entry) {
+        const m = entry.marker, mult = LOG_SPEEDS[this._logSpeed].mult;
+        if (!m || !mult) return 0;
+        if (m.type === 'HIT') return Math.round((m.ev.hold ?? HIT_HOLD_DEFAULT) * mult);
+        if (m.type === 'HOLD') return Math.round(m.ms * mult);
+        return 0;
+    }
+
+    _schedulePump() {
+        if (this._pumpScheduled || this._logPlaying) return;
+        this._pumpScheduled = true;
+        this.time.delayedCall(0, () => {
+            this._pumpScheduled = false;
+            if (this._logQueue.length > 0 && !this._logPlaying) this._pumpLog();
+        });
+    }
+
+    _snapshotDisplay() {
+        const m = new Map();
+        [...this.party, ...this.enemies].forEach(a => m.set(a, CombatSystem.snapshotOf(a)));
+        return m;
+    }
+
+    _hpOf(actor) {
+        const s = this._display && this._display.get(actor);
+        return s ? s.hp : actor.hp;
+    }
+
+    // 傷害標記播到的瞬間：序列中→更新顯示狀態、重畫、演出；非序列→先收著，下次刷新一起播
+    _applyHitMarker(ev) {
+        if (!this._display) { this._pendingHits.push(ev); return; }
+        this._display.set(ev.target, ev.snap);
+        if (!this._fxOn()) return;   // 即時／跳過：只記錄，序列結束時一次對齊
+        this._drawUI();
+        this._playOneHit(ev);
+    }
+
     _logBusy() {
         return !!this._logPlaying || (!!this._logQueue && this._logQueue.length > 0);
     }
@@ -742,6 +791,7 @@ export class BattleScene extends Phaser.Scene {
     // 戰報全部播完：補刷畫面 → 收起自動展開的面板 → 執行等待中的動作
     _onLogIdle() {
         this._sequenceActive = false;
+        if (this._display) { this._display = null; this._uiDirty = true; }   // 序列結束：畫面對齊真實狀態
         this._flushUI();
         this._pokeTicker();
         if (this._logAutoOpened) {
@@ -761,6 +811,7 @@ export class BattleScene extends Phaser.Scene {
     // 標記「接下來的訊息屬於玩家剛觸發的結算序列」：播放時會自動展開戰報面板
     _beginSequence() {
         this._sequenceActive = true;
+        if (!this._display) this._display = this._snapshotDisplay();   // 邏輯執行前，先記住畫面上現在的狀態
     }
 
     // 略過播放：剩下的訊息立刻全部顯示
@@ -768,7 +819,9 @@ export class BattleScene extends Phaser.Scene {
         if (!this._logBusy()) return;
         if (this._logTimer) { this._logTimer.remove(false); this._logTimer = null; }
         this._logPlaying = false;
+        this._fxSkipping = true;
         while (this._logQueue.length) this._revealLog(this._logQueue.shift());
+        this._fxSkipping = false;
         this._updateSkipBtn();
         this._onLogIdle();
     }
@@ -1163,13 +1216,15 @@ export class BattleScene extends Phaser.Scene {
         this.enemyDisplays = [];
 
         const A = L.actors, C = L.enemyCell;
-        const alive = this.enemies.filter(e => e.hp > 0);
+        const alive = this.enemies.filter(e => this._hpOf(e) > 0);
         let cellY = C.y;
         alive.forEach((enemy, idx) => {
             const isBoss = !!enemy.isBoss;
             const pos = this._actorPos('enemy', idx, alive.length);
+            const snap = this._display ? this._display.get(enemy) : null;
             const view = new ActorView(this, enemy, {
                 kind: 'enemy',
+                dead: false,
                 x: pos.x, y: pos.y,
                 w: A.w, h: A.h, scale: isBoss ? A.bossScale : 1, depth: 5 + idx   // 下方的疊在上方前面
             });
@@ -1183,6 +1238,7 @@ export class BattleScene extends Phaser.Scene {
             const cellW = isBoss ? C.wBoss : C.w;
             const cell = EnemyCell.draw(this, enemy, C.right - cellW, cellY,
                 { w: cellW, h: C.h, stripH: C.stripH, font: C.font,
+                  fromHp: this._takeShownHp(enemy, snap ? snap.hp : enemy.hp), hpMs: this._hpMs(), shown: snap,
                   statusItems: this.getEnemyStatusItems(enemy).filter(i => !i.hide),
                   onStatusClick: () => view.click() }, view);
             cellY += C.h + C.gap;
@@ -1210,13 +1266,16 @@ export class BattleScene extends Phaser.Scene {
         const { all, ids } = this._computeTargeted();
         this.party.forEach((m, i) => {
             const pos = this._actorPos('party', i, this.party.length);
+            const snap = this._display ? this._display.get(m) : null;
+            const hpNow = snap ? snap.hp : m.hp;
             const view = new ActorView(this, m, {
                 kind: 'member',
+                dead: hpNow <= 0,
                 x: pos.x, y: pos.y,
                 w: A.w, h: A.h, depth: 5 + i
             });
             this._anchorCache.set(m, { x: pos.x, y: pos.y, h: view.h });
-            view.setTargeted(multi && m.hp > 0 && (all || ids.has(m.id)));
+            view.setTargeted(multi && hpNow > 0 && (all || ids.has(m.id)));
             view.onClick = () => this.toggleStatusPanel(m);
             view.hitObjects().forEach(o => this._registerHover(o, m));
             this.partyViews.push(view);
@@ -1245,10 +1304,10 @@ export class BattleScene extends Phaser.Scene {
     }
 
     // 取得「上次畫面顯示的血量」並記錄這次的；第一次繪製時回傳目前血量（不播動畫）
-    _takeShownHp(actor) {
+    _takeShownHp(actor, hpNow = actor.hp) {
         const prev = this._hpShown.get(actor);
-        this._hpShown.set(actor, actor.hp);
-        return prev === undefined ? actor.hp : prev;
+        this._hpShown.set(actor, hpNow);
+        return prev === undefined ? hpNow : prev;
     }
 
     _viewOf(actor) {
@@ -1262,7 +1321,9 @@ export class BattleScene extends Phaser.Scene {
     _playHitEvents() {
         if (!this._pendingHits || this._pendingHits.length === 0) return;
         const events = this._pendingHits.splice(0);
-        events.forEach((ev, i) => this.time.delayedCall(Math.min(i * 120, 1200), () => this._playOneHit(ev)));
+        if (!this._fxOn()) return;
+        const k = this._fxScale();
+        events.forEach((ev, i) => this.time.delayedCall(Math.min(i * 120, 1200) * k, () => this._playOneHit(ev)));
     }
 
     _playOneHit(ev) {
@@ -1272,8 +1333,11 @@ export class BattleScene extends Phaser.Scene {
         const x = a.x + jitter, y = a.y - a.h * 0.2;
         if (ev.type === 'DODGE') { this._floatText(x, y, '閃避', '#ffee88', 40); return; }
         if (ev.type === 'IMMUNE') { this._floatText(x, y, '免疫', '#bbbbbb', 40); return; }
+        if (ev.type === 'HEAL') { this._floatText(x, y, `+${ev.amount}`, '#55ee77', 44); return; }
         if (ev.amount > 0) {
-            this._floatText(x, y, `-${ev.amount}`, '#ff5555', ev.amount >= 10 ? 60 : 48);
+            const crit = !!ev.crit;   // 爆擊：黃色大字
+            this._floatText(x, y, crit ? `-${ev.amount}!` : `-${ev.amount}`,
+                crit ? '#ffe033' : '#ff5555', crit ? 80 : (ev.amount >= 10 ? 60 : 48));
             const v = this._viewOf(ev.target);
             if (v) v.playHit();
         }
@@ -1282,11 +1346,12 @@ export class BattleScene extends Phaser.Scene {
 
     // 飄字放在場景層（不放進會被重建的容器），所以畫面刷新不會把它清掉
     _floatText(x, y, str, color, size) {
+        const k = this._fxScale();
         const t = this.add.text(x, y, str, {
             fontSize: `${size}px`, fill: color, stroke: '#000000', strokeThickness: 6, fontStyle: 'bold'
         }).setOrigin(0.5).setDepth(1100);
-        this.tweens.add({ targets: t, y: y - 70, duration: 900, ease: 'Cubic.easeOut' });
-        this.tweens.add({ targets: t, alpha: 0, duration: 350, delay: 600, onComplete: () => t.destroy() });
+        this.tweens.add({ targets: t, y: y - 70, duration: 900 * k, ease: 'Cubic.easeOut' });
+        this.tweens.add({ targets: t, alpha: 0, duration: 350 * k, delay: 600 * k, onComplete: () => t.destroy() });
     }
 
     // ============================================================
@@ -1663,9 +1728,13 @@ export class BattleScene extends Phaser.Scene {
         const { all, ids } = this._computeTargeted();
 
         this.party.forEach((m, i) => {
-            const isTargeted = multi && m.hp > 0 && (all || ids.has(m.id));
+            const snap = this._display ? this._display.get(m) : null;
+            const hpNow = snap ? snap.hp : m.hp;
+            const isTargeted = multi && hpNow > 0 && (all || ids.has(m.id));
             const panel = MemberPanel.draw(this, m, P.x, P.y + i * (P.h + P.gap), P, {
-                fromHp: this._takeShownHp(m),
+                shown: snap,
+                fromHp: this._takeShownHp(m, hpNow),
+                hpMs: this._hpMs(),
                 isTargeted,
                 battleOver: this._battleOver,
                 statusItems: this.getHeroStatusItems(m),

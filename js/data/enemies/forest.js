@@ -250,7 +250,7 @@ export const FOREST_ENEMIES = {
                                 strikeDmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
                                 c.log(`💥 重擊觸發暴擊！`);
                             }
-                            c.cs.applyDamageToTarget(target, strikeDmg, c.log, c.enemies, c.attacker);
+                            c.cs.applyDamageToTarget(target, strikeDmg, c.log, c.enemies, c.attacker, { crit: isCrit });
                         }
                         const survivors = c.cs.getAliveParty();
                         if (survivors.length > 0) {
@@ -258,7 +258,7 @@ export const FOREST_ENEMIES = {
                             const critDmg = critDamage(c);
                             for (let k = 0; k < survivors.length; k++) {     // ← forEach 改 for，才能逐人暫停
                                 yield* c.step();                              // ← 新增（最後一擊與全體爆擊之間、每位成員之間）
-                                c.cs.applyDamageToTarget(survivors[k], critDmg, c.log, c.enemies, c.attacker);
+                                c.cs.applyDamageToTarget(survivors[k], critDmg, c.log, c.enemies, c.attacker, { crit: true });
                             }
                         }
                     }
@@ -354,7 +354,7 @@ export const FOREST_ENEMIES = {
                                 dmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
                                 c.log(`💥 第 ${i + 1} 刀暴擊！`);
                             }
-                            c.cs.applyDamageToTarget(c.target, dmg, c.log, c.enemies, c.attacker);
+                            c.cs.applyDamageToTarget(c.target, dmg, c.log, c.enemies, c.attacker, { crit: isCrit });
                         }
                         if (c.target.hp > 0) {
                             if (Math.random() < 0.5) {

@@ -190,7 +190,7 @@ export const BANDIT_ENEMIES = {
                               : (party.length > 1 ? `${burning.map(m => m.name).join('、')} 灼燒中，傷害變為2倍！` : '目標灼燒中，傷害變為2倍！');
                           return `🔥 ${c.attacker.name} 發動【湮滅焰拳】！${tail}`;
                       },
-                      damageTo: 'party', damagePerTarget: true,
+                      damageTo: 'party', damagePerTarget: true, crit: true,
                       damage: (c) => EffectEngine.getEntry(c.cur, 'debuff_burn') ? critDamage(c) * 2 : critDamage(c),
                       effectTo: 'party',
                       effect: [{ id: 'debuff_burn', n: 2, mode: 'add' }],

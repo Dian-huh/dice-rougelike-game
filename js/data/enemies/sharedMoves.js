@@ -4,6 +4,7 @@ import { EffectEngine } from '../../systems/EffectEngine.js';
 
 // 「攻擊力 + 爆擊增益 + 即時爆擊加成」（舊 SPECIAL 分支的爆擊傷害算法）
 export const critDamage = (c) => c.cs.getEffectiveEnemyAtk(c.attacker) + (c.attacker.critBonus || 0) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
+critDamage.isCrit = true;
 
 export const BOSS_CHARGE = {
     id: 'BOSS_CHARGE', type: 'SPECIAL', consumeCt: 2, consumeCtTiming: 'before',

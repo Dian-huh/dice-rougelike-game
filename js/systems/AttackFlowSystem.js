@@ -227,7 +227,12 @@ export const AttackFlowSystem = {
             CombatSystem.tickActionDOT(hero, (m) => ctx.log(m, 'player'));
             return;
         }
-        skill.execute(hero, targetEnemy, CombatSystem, (m) => ctx.log(m, 'player'), flowState, ctx.enemies);
+        CombatSystem.beginFx(hero, skill.hitFx);
+        try {
+            skill.execute(hero, targetEnemy, CombatSystem, (m) => ctx.log(m, 'player'), flowState, ctx.enemies);
+        } finally {
+            CombatSystem.endFx();
+        }
         CombatSystem.tickActionDOT(hero, (m) => ctx.log(m, 'player'));
     },
 

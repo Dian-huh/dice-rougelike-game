@@ -54,7 +54,7 @@ export const HERO_DATA = {
                 let holyDmg = hero.stigma/2;
                 hero.stigma += 1;
                 log(`💥 觸發 [3:爆擊攻擊] 造成 ${critDmg} 點傷害並給予1層聖痕(現有聖痕: ${hero.stigma})`);
-                combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { tags: ['聖痕'] });
+                combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { tags: ['聖痕'], crit: true });
             }
         },
         // 技能4（其餘 log 文字沿用 hero.critBonus+hero.battleCritBonus 的地方也建議一併換成 getEffectiveCritBonus，避免顯示與實際傷害對不上）
@@ -65,7 +65,7 @@ export const HERO_DATA = {
                 let s2Dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
                 let enemyWasVulnerable = enemy.isVulnerable;
                 log(`💥 觸發 [4:技能2] 造成 ${s2Dmg} 點爆擊傷害！`);
-                combatSys.applyDamageToTarget(enemy, s2Dmg, log, null, null, { tags: ['聖痕'] });
+                combatSys.applyDamageToTarget(enemy, s2Dmg, log, null, null, { tags: ['聖痕'], crit: true });
                 hero.battleCritBonus += 3;
                 if (enemyWasVulnerable || enemy.isVulnerable) {
                     hero.battleCritBonus += 6;
@@ -91,7 +91,7 @@ export const HERO_DATA = {
             execute: (hero, enemy, combatSys, log) => {
                 let s3Dmg = 3 + combatSys.getEffectiveCritBonus(hero) + hero.stigma;
                 log(`🗡️ 觸發 [6:技能3] 造成 ${s3Dmg} 點傷害！聖光護體!!`);
-                combatSys.applyDamageToTarget(enemy, s3Dmg, log, null, null, { tags: ['聖痕'] });
+                combatSys.applyDamageToTarget(enemy, s3Dmg, log, null, null, { tags: ['聖痕'], crit: true });
                 combatSys.applyHealToHero(hero, 1 + hero.stigma, log);
                 log(`聖光護體!獲得 ${hero.stigma} 點格擋`);
                 hero.block += hero.stigma;
