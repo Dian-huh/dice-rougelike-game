@@ -4,6 +4,7 @@
 //   行動者：ctx._flow.actor（主流程）/ ctx._solo.actor（偷打流程），不再讀 ctx.hero。
 import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
+import { MoveRunner } from './MoveRunner.js';
 
 export const AttackFlowSystem = {
     // ============================================================
@@ -455,9 +456,9 @@ export const AttackFlowSystem = {
         const target = CombatSystem.resolveIntentTarget(intent, (m) => ctx.log(m, 'enemy'));
         if (!target) return null;
         const forced = typeof window !== 'undefined' && !!(window.DEBUG && window.DEBUG.forceStepwise);
-        if (intent && (intent.stepwise || forced)) {
+        if (intent && (forced || MoveRunner.isStepwise(intent))) {
             // 注意：此路徑直接走 executeEnemyIntentSteps，繞過 enemy.executeAction（目前沒有敵人覆寫它）
-            if (!intent.stepwise) intent = { ...intent, stepwise: true };
+            if (forced && intent.stepwise !== true) intent = { ...intent, stepwise: true };
             ctx._flow.enemyRun = CombatSystem.executeEnemyIntentSteps(
                 enemy, intent, target, (m) => ctx.log(m, 'enemy'), ctx.enemies, true);
             return this._advanceEnemyRun(ctx);

@@ -19,6 +19,26 @@ export class MoveRunner {
         return typeof v === 'function' ? v(ctx) : v;
     }
 
+    // 這個招式是否在每一擊之間暫停（逐段扣血）。招式明確寫 stepwise 時以它為準；
+    // 否則：多段（hits>1／damage 陣列）、全體對隊伍逐人打、run 寫成 generator 者自動逐段
+    static isStepwise(intent) {
+        if (!intent) return false;
+        if (intent.stepwise !== undefined) return !!intent.stepwise;
+        if (typeof intent.run === 'function'
+            && Object.prototype.toString.call(intent.run) === '[object GeneratorFunction]') return true;
+        const effects = intent.effects || [];
+        if (effects.includes('attack') || effects.includes('damage')) {
+            const h = intent.hits;
+            if (typeof h === 'function' || (typeof h === 'number' && h > 1)) return true;
+        }
+        if (effects.includes('damage')) {
+            if (Array.isArray(intent.damage) && intent.damage.length > 1) return true;
+            const to = intent.damageTo || intent.to;
+            if (to === 'party' || to === 'allies') return true;
+        }
+        return false;
+    }
+
     // 這個招式是否有「對玩家方」的效果（決定要不要鎖定目標）。intent.lockTarget 可明確覆寫
     static targetsHero(intent) {
         if (!intent) return false;
@@ -72,7 +92,11 @@ export class MoveRunner {
             hero: cs.getLead() || target,
             party: cs.getAliveParty(),
             targets: [], to: 'hero', halt: false,
-            stepwise: pausable && !!intent.stepwise
+            stepwise: pausable && this.isStepwise(intent)
+        };
+        // 供 run 寫成 generator 時使用：`yield* c.step();` 逐段模式下暫停一下，其餘情況什麼都不做
+        ctx.step = function* () {
+            if (ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
         };
 
         // capture：出手當下把狀態存進 ctx（例如 { spent: c => c.attacker.ct }），供後續函式型欄位讀取
@@ -121,7 +145,10 @@ export class MoveRunner {
         }
 
         // 保底：所有 effects 之後執行；只寫 run 的招式 effects 可省略
-        if (typeof intent.run === 'function') intent.run(ctx);
+        if (typeof intent.run === 'function') {
+            const r = intent.run(ctx);
+            if (r && typeof r.next === 'function') yield* r;
+        }
 
         if (timing === 'after') consume();
 

@@ -120,6 +120,10 @@ export class CombatSystem {
         this._battleLog = fn;
     }
 
+    // 傷害事件：畫面層（飄字、受擊閃爍）用，沒有監聽者時完全無作用（DEBUG 對照測試不受影響）
+    static setHitListener(fn) { this._hitListener = typeof fn === 'function' ? fn : null; }
+    static emitHit(ev) { if (this._hitListener) this._hitListener(ev); }
+
     // 烈焰琉璃：每次CT值變動時50%機率給予對方2層冰結
     static onEnemyCtChanged(enemy) {
         const party = this.getAliveParty();
@@ -328,6 +332,7 @@ export class CombatSystem {
         if (target.dodgeCount && target.dodgeCount > 0) {
             target.dodgeCount -= 1;
             if (logCallback) logCallback(`🌀 發動【閃避】！完全免疫本次 ${rawDmg} 點傷害`);
+            this.emitHit({ type: 'DODGE', target, amount: rawDmg });
             if (typeof target.onDodgeSuccess === 'function') {
                 target.onDodgeSuccess(enemies, logCallback, this);
             }
@@ -345,6 +350,7 @@ export class CombatSystem {
             const isExempt = tags.some(t => exceptTags.includes(t));
             if (!isExempt && Math.random() < immuneChance) {
                 if (logCallback) logCallback(`👻 ${target.name} 【靈體化】生效，免疫本次 ${rawDmg} 點傷害！`);
+                this.emitHit({ type: 'IMMUNE', target, amount: rawDmg });
                 return;
             }
         }
@@ -460,6 +466,7 @@ export class CombatSystem {
             target.hp = newHp;
             let detailStr = logDetails.length > 0 ? ` (${logDetails.join(', ')})` : '';
             if (logCallback) logCallback(`💥 造成 ${finalDmg} 點傷害${detailStr} (剩餘 ${target.hp}/${target.maxHp} HP)`);
+            this.emitHit({ type: 'HIT', target, amount: finalDmg, blocked: blockedAmount });
             this.checkPhaseTransition(target, logCallback);
             if (wasAliveBefore && target.hp <= 0) {
                 this._handleEnemyDeath(target, attacker || this.getActingMember(), logCallback, enemies, { cause: 'DAMAGE' });
@@ -477,6 +484,7 @@ export class CombatSystem {
             }
         } else {
             if (logCallback) logCallback(`🛡️ 傷害被完全抵銷！`);
+            this.emitHit({ type: 'HIT', target, amount: 0, blocked: blockedAmount });
         }
     }
 

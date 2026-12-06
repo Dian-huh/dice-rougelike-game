@@ -108,6 +108,7 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
             const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1));
             target.hp = Math.max(0, target.hp - trueDmg);
             log(`⚡ ${attacker.name} 使用【${intent.desc}】，造成 ${trueDmg} 點無視防禦與閃避的真實傷害！`);
+            cs.emitHit({ type: 'HIT', target, amount: trueDmg, blocked: 0 });
         } else {
             cs.applyDamageToTarget(target, baseDmg, log, enemies, attacker);
         }
@@ -124,7 +125,7 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
 // 單純傷害（舊 SPECIAL 招式寫法）：只呼叫 applyDamageToTarget，不加爆擊/即時加成
 // damage 可為數字、函式、或陣列（陣列＝依序多次獨立打擊）；hits 為每次打擊的重複次數
 // intent.damagePerTarget = true：每個目標各自重新計算傷害（函式內用 ctx.cur 取得當前目標）
-MOVE_HANDLERS.damage = (ctx, intent) => {
+MOVE_HANDLERS.damage = function* (ctx, intent) {
     const perTarget = !!intent.damagePerTarget;
     const resolveStrikes = (t) => {
         if (t) ctx.cur = t;
@@ -136,15 +137,18 @@ MOVE_HANDLERS.damage = (ctx, intent) => {
     const opts = R(intent.damageOpts, ctx) || {};
     ctx.dmg = (shared || resolveStrikes(ctx.targets[0]))[0];
     say(ctx, 'damage');
-    ctx.targets.forEach(t => {
+    let struck = false;   // 已打出第一擊後，之後每一擊之前才暫停（含換目標）
+    for (const t of ctx.targets) {
         const strikes = shared || resolveStrikes(t);
-        strikes.forEach(dmg => {
+        for (const dmg of strikes) {
             for (let i = 0; i < hits; i++) {
                 if (t.hp <= 0) break;
+                if (struck && ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
+                struck = true;
                 ctx.cs.applyDamageToTarget(t, dmg, ctx.log, ctx.enemies, ctx.attacker, opts);
             }
-        });
-    });
+        }
+    }
 };
 
 // status：陣列，每項 { type, turns?, stacks?, msg? }，turns/stacks 可為函式

@@ -115,6 +115,12 @@ export class BattleScene extends Phaser.Scene {
         };
         CombatSystem.setBattleLog(this.battleCtx.log);
         CombatSystem.setMemberDeathHandler((member) => this.onMemberDeath(member));
+        this._pendingHits = [];          // 待播放的傷害事件（畫面刷新時一次播出）
+        this._hpShown = new Map();       // 角色 → 上次畫面顯示的血量（血條補間用）
+        this._anchorCache = new Map();   // 角色 → 最後一次繪製的位置（死亡的敵人沒有佔位，飄字靠它定位）
+        CombatSystem.setHitListener((ev) => this._pendingHits.push(ev));
+        this.events.once('shutdown', () => CombatSystem.setHitListener(null));
+
         // 🟢 新增：目標選擇 / 攻擊骰結算狀態機相關旗標
         this.isPickingTarget = false;
         this._attackFlowRunning = false;
@@ -1167,6 +1173,7 @@ export class BattleScene extends Phaser.Scene {
                 x: pos.x, y: pos.y,
                 w: A.w, h: A.h, scale: isBoss ? A.bossScale : 1, depth: 5 + idx   // 下方的疊在上方前面
             });
+            this._anchorCache.set(enemy, { x: pos.x, y: pos.y, h: view.h });
             view.onClick = () => {
                 if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
                 this.toggleEnemyStatusPanel(enemy);
@@ -1208,6 +1215,7 @@ export class BattleScene extends Phaser.Scene {
                 x: pos.x, y: pos.y,
                 w: A.w, h: A.h, depth: 5 + i
             });
+            this._anchorCache.set(m, { x: pos.x, y: pos.y, h: view.h });
             view.setTargeted(multi && m.hp > 0 && (all || ids.has(m.id)));
             view.onClick = () => this.toggleStatusPanel(m);
             view.hitObjects().forEach(o => this._registerHover(o, m));
@@ -1234,6 +1242,51 @@ export class BattleScene extends Phaser.Scene {
         const A = L.actors;
         const step = A.stepByCount[Math.min(n, A.stepByCount.length - 1)] || 0;
         return { x: A[side].x + i * A[side].dx, y: A.centerY + (i - (n - 1) / 2) * step };
+    }
+
+    // 取得「上次畫面顯示的血量」並記錄這次的；第一次繪製時回傳目前血量（不播動畫）
+    _takeShownHp(actor) {
+        const prev = this._hpShown.get(actor);
+        this._hpShown.set(actor, actor.hp);
+        return prev === undefined ? actor.hp : prev;
+    }
+
+    _viewOf(actor) {
+        const pv = (this.partyViews || []).find(v => v.actor === actor);
+        if (pv) return pv;
+        const d = (this.enemyDisplays || []).find(x => x.enemy === actor);
+        return d ? d.view : null;
+    }
+
+    // 畫面刷新時呼叫：把累積的傷害事件依序播出（每筆錯開 120ms）
+    _playHitEvents() {
+        if (!this._pendingHits || this._pendingHits.length === 0) return;
+        const events = this._pendingHits.splice(0);
+        events.forEach((ev, i) => this.time.delayedCall(Math.min(i * 120, 1200), () => this._playOneHit(ev)));
+    }
+
+    _playOneHit(ev) {
+        const a = this._anchorCache.get(ev.target);
+        if (!a) return;
+        const jitter = (((this._hitSeq = (this._hitSeq || 0) + 1) % 5) - 2) * 12;   // 不用亂數，避免干擾種子測試
+        const x = a.x + jitter, y = a.y - a.h * 0.2;
+        if (ev.type === 'DODGE') { this._floatText(x, y, '閃避', '#ffee88', 40); return; }
+        if (ev.type === 'IMMUNE') { this._floatText(x, y, '免疫', '#bbbbbb', 40); return; }
+        if (ev.amount > 0) {
+            this._floatText(x, y, `-${ev.amount}`, '#ff5555', ev.amount >= 10 ? 60 : 48);
+            const v = this._viewOf(ev.target);
+            if (v) v.playHit();
+        }
+        if (ev.blocked > 0) this._floatText(x - 40, y + 36, `🛡${ev.blocked}`, '#8ec9ff', 34);
+    }
+
+    // 飄字放在場景層（不放進會被重建的容器），所以畫面刷新不會把它清掉
+    _floatText(x, y, str, color, size) {
+        const t = this.add.text(x, y, str, {
+            fontSize: `${size}px`, fill: color, stroke: '#000000', strokeThickness: 6, fontStyle: 'bold'
+        }).setOrigin(0.5).setDepth(1100);
+        this.tweens.add({ targets: t, y: y - 70, duration: 900, ease: 'Cubic.easeOut' });
+        this.tweens.add({ targets: t, alpha: 0, duration: 350, delay: 600, onComplete: () => t.destroy() });
     }
 
     // ============================================================
@@ -1383,12 +1436,14 @@ export class BattleScene extends Phaser.Scene {
                 });
             });
         } else if (step.type === 'WAIT_DELAY') {
+            const mult = LOG_SPEEDS[this._logSpeed].mult;
+            if (!mult) { this._runAttackStep(resumeFn(), resumeFn, onDone); return; }   // 即時模式：不暫停
             this._stepPaused = true;
             PauseMenu.close(this);
             this.whenLogIdle(() => {
                 this._uiDirty = true;
                 this._flushUI();   // 這一段的血量在此刷新
-                this.time.delayedCall(step.ms, () => {
+                this.time.delayedCall(Math.round(step.ms * mult), () => {
                     this._stepPaused = false;
                     this._beginSequence();
                     this._runAttackStep(resumeFn(), resumeFn, onDone);
@@ -1579,6 +1634,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     _drawUI() {
+        const t0 = (typeof window !== 'undefined' && window.DEBUG && window.DEBUG.profileUI) ? performance.now() : 0;
         this._drawTimelineBar();
 
         const pool = this.team || this.hero;
@@ -1590,9 +1646,9 @@ export class BattleScene extends Phaser.Scene {
         this._refreshRedrawBtn();
         this._drawMemberPanels();
         this.renderPartyActors();
-
-        // 渲染每隻敵人各自獨立可互動的物件
         this.renderEnemyUI();
+        this._playHitEvents();   // 血條已就位，這時才播這一段的飄字與受擊效果
+        if (t0) console.log(`🧪 _drawUI ${(performance.now() - t0).toFixed(1)}ms`);
     }
 
     // 成員面板（左欄由上往下）。點面板看狀態詳情；頭像下的技能鈕是該成員自己的主動技能
@@ -1609,6 +1665,7 @@ export class BattleScene extends Phaser.Scene {
         this.party.forEach((m, i) => {
             const isTargeted = multi && m.hp > 0 && (all || ids.has(m.id));
             const panel = MemberPanel.draw(this, m, P.x, P.y + i * (P.h + P.gap), P, {
+                fromHp: this._takeShownHp(m),
                 isTargeted,
                 battleOver: this._battleOver,
                 statusItems: this.getHeroStatusItems(m),

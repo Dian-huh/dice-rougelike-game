@@ -78,18 +78,20 @@ const BG = {
     thunderSpear: () => ({
         id: 'THUNDER_SPEAR', type: 'SPECIAL', consumeCt: 1, consumeCtTiming: 'before', bossHeal: true, icon: '⚔️',
         desc: '⚡ 天雷槍 (消耗1CT，執行X+1次，對隨機敵單體造成2點傷害+1層電擊+1層雷槍印記)',
-        run: (c) => {
+        run: function* (c) {
             const x = c.attacker.ct || 0;
             const times = x + 1;
             c.log(`⚡ ${c.attacker.name} 發動【天雷槍】(自身CT=${x})，執行 ${times} 次！`);
             for (let i = 0; i < times; i++) {
-                if (c.target.hp <= 0) break;
-                const hpBefore = c.target.hp;
-                c.cs.applyDamageToTarget(c.target, 2, c.log, c.enemies, c.attacker);
-                if (c.target.hp < hpBefore || c.target.hp > 0) {
-                    EffectEngine.addStacks(c.target, 'debuff_shock', 1);
-                    c.target.thunderSpearMark = (c.target.thunderSpearMark || 0) + 1;
-                    c.log(`⚡ ${c.target.name} 受到傷害，獲得 1 層【電擊】與 1 層【雷槍印記】(現有${c.target.thunderSpearMark}層)！`);
+                if (i > 0) yield* c.step();
+                const target = c.cs.pickEnemyTarget();
+                if (!target) break;
+                const hpBefore = target.hp;
+                c.cs.applyDamageToTarget(target, 2, c.log, c.enemies, c.attacker);
+                if (target.hp < hpBefore || target.hp > 0) {
+                    EffectEngine.addStacks(target, 'debuff_shock', 1);
+                    target.thunderSpearMark = (target.thunderSpearMark || 0) + 1;
+                    c.log(`⚡ ${target.name} 受到傷害，獲得 1 層【電擊】與 1 層【雷槍印記】(現有${target.thunderSpearMark}層)！`);
                 }
             }
         }

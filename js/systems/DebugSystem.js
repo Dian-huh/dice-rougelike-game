@@ -342,6 +342,7 @@ function diffBattle(a, b) {
 
 export const DebugSystem = {
     forceStepwise: false,
+    profileUI: false,
     _game: null,
     init(game) { this._game = game; },
 

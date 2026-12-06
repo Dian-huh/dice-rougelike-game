@@ -236,11 +236,13 @@ export const FOREST_ENEMIES = {
                     id: 'WILD_THRASH',
                     type: 'ATTACK',
                     desc: `🔨 亂砸 (執行 3 次 ${this.atk} 點傷害，然後造成 1 次全體爆擊傷害)`,
-                    run: (c) => {
+                    run: function* (c) {
                         c.log(`🔨 ${c.attacker.name} 發動【亂砸】！狂暴地連續揮擊！`);
                         const baseAtk = c.cs.getEffectiveEnemyAtk(c.attacker);
                         for (let i = 0; i < 3; i++) {
-                            if (c.target.hp <= 0) break;
+                            const target = c.cs.pickEnemyTarget();
+                            if (!target) break;
+                            if (i > 0) yield* c.step();
                             c.log(`🔨 第 ${i + 1} 次重擊！`);
                             let strikeDmg = baseAtk;
                             const isCrit = c.attacker.isOD || (typeof c.attacker.rollCrit === 'function' && c.attacker.rollCrit());
@@ -248,13 +250,16 @@ export const FOREST_ENEMIES = {
                                 strikeDmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
                                 c.log(`💥 重擊觸發暴擊！`);
                             }
-                            c.cs.applyDamageToTarget(c.target, strikeDmg, c.log, c.enemies, c.attacker);
+                            c.cs.applyDamageToTarget(target, strikeDmg, c.log, c.enemies, c.attacker);
                         }
                         const survivors = c.cs.getAliveParty();
                         if (survivors.length > 0) {
                             c.log(`💥 凝聚狂暴力量，發動終結全體爆擊！`);
                             const critDmg = critDamage(c);
-                            survivors.forEach(m => c.cs.applyDamageToTarget(m, critDmg, c.log, c.enemies, c.attacker));
+                            for (let k = 0; k < survivors.length; k++) {     // ← forEach 改 for，才能逐人暫停
+                                yield* c.step();                              // ← 新增（最後一擊與全體爆擊之間、每位成員之間）
+                                c.cs.applyDamageToTarget(survivors[k], critDmg, c.log, c.enemies, c.attacker);
+                            }
                         }
                     }
                 }
@@ -337,10 +342,11 @@ export const FOREST_ENEMIES = {
                     id: 'KNIFE_THROW',
                     type: 'ATTACK',
                     desc: `🗡️ 小刀投擲 (造成 2 次 ${this.atk} 點傷害，並隨機給予 5 層流血或 5 回合劇毒)`,
-                    run: (c) => {
+                    run: function* (c) {
                         c.log(`🗡️ ${c.attacker.name} 發動【小刀投擲】！`);
                         const baseAtk = c.cs.getEffectiveEnemyAtk(c.attacker);
                         for (let i = 0; i < 2; i++) {
+                            if (i > 0) yield* c.step();
                             if (c.target.hp <= 0) break;
                             let dmg = baseAtk;
                             const isCrit = c.attacker.isOD || (typeof c.attacker.rollCrit === 'function' && c.attacker.rollCrit());

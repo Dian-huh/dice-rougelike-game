@@ -42,11 +42,25 @@ export const EnemyCell = {
 
         const bh = 30;
         c.add(scene.add.rectangle(tx, cy, tw, bh, 0x0a0a0a).setOrigin(0, 0).setStrokeStyle(1, 0x444444));
-        const ratio = Phaser.Math.Clamp(enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 0, 0, 1);
-        if (ratio > 0) c.add(scene.add.rectangle(tx, cy, tw * ratio, bh, 0xcc3333).setOrigin(0, 0));
-        c.add(scene.add.text(tx + tw / 2, cy + bh / 2, `${enemy.hp}/${enemy.maxHp}`, {
+        const fill = scene.add.rectangle(tx, cy, tw, bh, 0xcc3333).setOrigin(0, 0);
+        const hpTxt = scene.add.text(tx + tw / 2, cy + bh / 2, '', {
             fontSize: `${font.bar}px`, fill: '#ffffff'
-        }).setOrigin(0.5));
+        }).setOrigin(0.5);
+        c.add([fill, hpTxt]);
+        const showHp = (v) => {
+            const r = Phaser.Math.Clamp(enemy.maxHp > 0 ? v / enemy.maxHp : 0, 0, 1);
+            fill.setScale(Math.max(r, 0.0001), 1).setVisible(r > 0);
+            hpTxt.setText(`${Math.max(0, Math.round(v))}/${enemy.maxHp}`);
+        };
+        const fromHp = cfg.fromHp ?? enemy.hp;
+        showHp(fromHp);
+        if (fromHp !== enemy.hp) {
+            const hpTween = scene.tweens.addCounter({
+                from: fromHp, to: enemy.hp, duration: 260, ease: 'Sine.easeOut',
+                onUpdate: (t) => showHp(t.getValue())
+            });
+            c.once('destroy', () => hpTween.stop());
+        }
         cy += bh + 3;
 
         const r1 = T(tx, cy, `格擋 ${enemy.block || 0}　攻 ${CombatSystem.getEffectiveEnemyAtk(enemy)}`, font.stat, '#ffcccc');

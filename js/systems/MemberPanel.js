@@ -62,21 +62,35 @@ export const MemberPanel = {
             }
         }
 
-        // HP 條（右端斜切）
+        // HP 條（右端斜切）：血量變動時，從「上次畫面顯示的血量」滑到目前血量
         const bx = rx(178), by = ry(140), bw = rx(550), bh = ry(65);
         const slant = bh * 0.4;
         const g = scene.add.graphics();
-        g.fillStyle(0x0a0a0a, 1);
-        g.fillPoints([{ x: bx, y: by }, { x: bx + bw, y: by }, { x: bx + bw - slant, y: by + bh }, { x: bx, y: by + bh }], true);
-        const ratio = Phaser.Math.Clamp(member.maxHp > 0 ? member.hp / member.maxHp : 0, 0, 1);
-        if (ratio > 0) {
-            const fw = bw * ratio;
-            g.fillStyle(dead ? 0x444444 : 0x22cc22, 1);
-            g.fillPoints([{ x: bx, y: by }, { x: bx + fw, y: by }, { x: bx + Math.max(0, fw - slant), y: by + bh }, { x: bx, y: by + bh }], true);
-        }
         c.add(g);
         c.add(txt(bx + 8, by + bh / 2, 'HP', font.hp, '#ffffff').setOrigin(0, 0.5));
-        c.add(txt(bx + bw - slant - 8, by + bh / 2, `${Math.max(0, member.hp)}/${member.maxHp}`, font.hp, '#ffffff').setOrigin(1, 0.5));
+        const hpText = txt(bx + bw - slant - 8, by + bh / 2, '', font.hp, '#ffffff').setOrigin(1, 0.5);
+        c.add(hpText);
+        const showHp = (v) => {
+            g.clear();
+            g.fillStyle(0x0a0a0a, 1);
+            g.fillPoints([{ x: bx, y: by }, { x: bx + bw, y: by }, { x: bx + bw - slant, y: by + bh }, { x: bx, y: by + bh }], true);
+            const ratio = Phaser.Math.Clamp(member.maxHp > 0 ? v / member.maxHp : 0, 0, 1);
+            if (ratio > 0) {
+                const fw = bw * ratio;
+                g.fillStyle(dead ? 0x444444 : 0x22cc22, 1);
+                g.fillPoints([{ x: bx, y: by }, { x: bx + fw, y: by }, { x: bx + Math.max(0, fw - slant), y: by + bh }, { x: bx, y: by + bh }], true);
+            }
+            hpText.setText(`${Math.max(0, Math.round(v))}/${member.maxHp}`);
+        };
+        const fromHp = opts.fromHp ?? member.hp;
+        showHp(fromHp);
+        if (fromHp !== member.hp) {
+            const hpTween = scene.tweens.addCounter({
+                from: fromHp, to: member.hp, duration: 260, ease: 'Sine.easeOut',
+                onUpdate: (t) => showHp(t.getValue())
+            });
+            c.once('destroy', () => hpTween.stop());   // 面板重建時停掉，避免畫到已銷毀的物件
+        }
 
         // QTE 佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：EX 條（空）、AP 三格全亮、招架鈕（灰色不可點）。純視覺，沒有接任何邏輯
         if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {

@@ -26,7 +26,9 @@ export class ActorView {
         this.baseStroke = dead ? 0x555555 : (isEnemy ? 0xff7777 : 0x66ccff);
         this.container = scene.add.container(cfg.x, cfg.y).setDepth(cfg.depth ?? 5);
 
-        this.body = scene.add.rectangle(0, 0, w, h, dead ? 0x2a2a2e : (isEnemy ? 0x6a3434 : 0x2f4f6a), dead ? 0.55 : 1);
+        this._baseFill = dead ? 0x2a2a2e : (isEnemy ? 0x6a3434 : 0x2f4f6a);
+        this._baseAlpha = dead ? 0.55 : 1;
+        this.body = scene.add.rectangle(0, 0, w, h, this._baseFill, this._baseAlpha);
         const face = isEnemy ? (String(actor.name).split(' ')[0] || '?') : String(actor.name).charAt(0);
         const faceText = scene.add.text(0, -h * 0.08, face, {
             fontSize: `${Math.round(w * 0.42)}px`, fill: dead ? '#666666' : '#ffffff'
@@ -154,7 +156,21 @@ export class ActorView {
 
     // ---- 預留給 S14 戰鬥演出（目前不做事）----
     playAttack(targetView) {}
-    playHit() {}
+    // 受擊：白閃 90ms＋左右小幅抖動
+    playHit() {
+        if (this._destroyed) return;
+        const s = this.scene;
+        this.body.setFillStyle(0xffffff, 1);
+        s.time.delayedCall(90, () => {
+            if (!this._destroyed) this.body.setFillStyle(this._baseFill, this._baseAlpha);
+        });
+        if (this._shake) this._shake.stop();
+        const baseX = this.container.x;
+        this._shake = s.tweens.add({
+            targets: this.container, x: baseX + 8, duration: 40, yoyo: true, repeat: 2,
+            onComplete: () => { if (!this._destroyed) this.container.x = baseX; }
+        });
+    }
     playDeath() {}
 
     // 之後攻擊移動、特效定位用：'head' | 'center' | 'feet'
@@ -168,6 +184,7 @@ export class ActorView {
     destroy() {
         if (this._destroyed) return;
         this._destroyed = true;
+        if (this._shake) this._shake.stop();
         this._hideTip();
         this.container.destroy();
     }
