@@ -73,8 +73,8 @@ const L = {
         w: 140, h: 190, bossScale: 1.4
     },
     // 右欄敵人資訊格：right 是右緣，由上往下堆疊；Boss 用較寬的 wBoss；stripH 預留給狀態圖標
-    enemyCell: { right: 1912, y: 8, w: 292, wBoss: 480, h: 132, stripH: 32, gap: 8,
-        font: { name: 18, bar: 14, stat: 15, tag: 14, face: 52 } },
+    enemyCell: { right: 1912, y: 8, w: 292, wBoss: 480, h: 145, stripH: 32, gap: 8,
+        font: { name: 18, bar: 18, stat: 18, tag: 16, face: 52 } },
     hand: { centerY: 895, cardW: 220, cardH: 260, step: 240, areaW: 1584, startX: 277, badgeFont: 10 },
     // 戰報：右側把手＋抽屜面板；單行字幕放在敵人區與手牌之間
     log: { ticker: { x: 960, y: 712, w: 920, h: 44 }, tabY: 900, panelX: 1160, panelY: 420, panelW: 720, panelH: 520 }

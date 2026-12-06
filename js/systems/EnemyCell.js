@@ -40,7 +40,7 @@ export const EnemyCell = {
         c.add(nameT);
         cy += nameT.height + 2;
 
-        const bh = 22;
+        const bh = 30;
         c.add(scene.add.rectangle(tx, cy, tw, bh, 0x0a0a0a).setOrigin(0, 0).setStrokeStyle(1, 0x444444));
         const ratio = Phaser.Math.Clamp(enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 0, 0, 1);
         if (ratio > 0) c.add(scene.add.rectangle(tx, cy, tw * ratio, bh, 0xcc3333).setOrigin(0, 0));
