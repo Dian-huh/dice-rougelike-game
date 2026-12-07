@@ -102,6 +102,30 @@ export const SWORDSMAN_DATA = {
         return tags;
     },
 
+    // 狀態列／狀態詳情用：角色專屬狀態項目 [{ icon, name, detail, count? }]
+    getStatusItems() {
+        const list = [];
+        if (this.stance === 'DRAWN') {
+            list.push({ icon: '🔪', name: '拔刀', detail: '攻擊骰造成傷害時，對隨機敵人追加 2 次 1 點傷害' });
+        } else {
+            list.push({ icon: '🌙', name: '收刀', detail: '閃避成功時，對隨機敵人反擊 5 點傷害並回復 3 點HP' });
+        }
+        if (this.swordIntent > 0) {
+            list.push({ icon: '💠', name: '劍意', detail: `${this.swordIntent} 層（上限10；每5層使普攻/爆擊追加 1 點傷害）`, count: this.swordIntent });
+        }
+        if (this.insightStacks > 0) {
+            list.push({ icon: '👁️', name: '慧眼', detail: '下一次造成的傷害 +3' });
+        }
+        return list;
+    },
+
+    // 戰鬥結束時重置本角色專屬的單場戰鬥狀態（共用欄位的重置在 CombatSystem.resetBattleScopedStats）
+    resetBattleState() {
+        this.stance = 'SHEATHED';
+        this.swordIntent = 0;
+        this.insightStacks = 0;
+    },
+
     diceSkills: {
         1: {
             name: '普通攻擊',

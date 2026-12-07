@@ -33,8 +33,10 @@ export class CardPlaySystem {
             return { valid: false, reason: `⚠️ 魔力不足，無法使用 [${card.name}]` };
         }
 
-        if (card.minSwordIntent && (hero.swordIntent || 0) < card.minSwordIntent) {
-            return { valid: false, reason: `⚠️ 劍意不足 ${card.minSwordIntent}，無法使用 [${card.name}]` };
+        // 卡片自帶的出牌條件：canPlay(owner) 回傳原因字串＝不能打出，null／undefined＝可以
+        if (typeof card.canPlay === 'function') {
+            const reason = card.canPlay(hero);
+            if (reason) return { valid: false, reason: `⚠️ ${reason}` };
         }
 
         return { valid: true };

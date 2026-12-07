@@ -863,13 +863,9 @@ export class CombatSystem {
         hero.isVulnerable = false;
         hero.bleedStacks = 0;
 
-        // 🟢 新增：劍豪專屬的單場戰鬥狀態，勇者身上沒有這些欄位，設定不影響勇者
-        // 🟢 劍豪專屬單場戰鬥狀態：只在角色本身有定義該欄位時才重置，避免污染其他角色
-        if ('stance' in hero) {
-            hero.stance = 'SHEATHED';
-            hero.swordIntent = 0;
-            hero.insightStacks = 0;
-        }
+        // 角色專屬的單場戰鬥狀態由角色自己重置（資料裡有 resetBattleState 才呼叫）
+        if (typeof hero.resetBattleState === 'function') hero.resetBattleState();
+        hero.exGauge = 0;   // EX 條為單場戰鬥狀態（預留，QTE 階段啟用）
 
         // 🟢 獨立於角色判斷：turnCritBonus/forceCritThisTurn 現在任何角色都可能透過抽卡(KG_03)取得
         hero.turnCritBonus = 0;

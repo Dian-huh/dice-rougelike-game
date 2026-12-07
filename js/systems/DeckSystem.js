@@ -89,6 +89,7 @@ export class DeckSystem {
             __source: 'reward',
             __defId: cardDef.id,
             hitFx: cardDef.hitFx,
+            canPlay: cardDef.canPlay,             // 🟢 S5-4：卡片自帶的出牌條件檢查函式
         };
     }
 

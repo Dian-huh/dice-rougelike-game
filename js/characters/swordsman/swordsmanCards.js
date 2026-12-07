@@ -36,7 +36,7 @@ export const SWORDSMAN_CARD_DEFS = [
         desc: '劍意-2，指定自己下次攻擊骰的點數 (每5層劍意，此卡費用-1)',
         scope: 'SELF', tags: [],
         implemented: true,
-        minSwordIntent: 2,
+        canPlay: (hero) => (hero.swordIntent || 0) < 2 ? '劍意不足 2，無法使用 [花風・比翼舞]' : null,
         getCost: (hero) => Math.max(0, 2 - Math.floor((hero.swordIntent || 0) / 5)),
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
             hero.swordIntent = Math.max(0, (hero.swordIntent || 0) - 2);
@@ -53,7 +53,7 @@ export const SWORDSMAN_CARD_DEFS = [
     {
         id: 'KG_05', name: '瞬・連擊', cost: 2, desc: '劍意-3，擲一次攻擊骰並執行(不比速度、敵方不反應)',
         scope: 'SELF', tags: [],
-        minSwordIntent: 3,   // 🟢 新增：出牌前檢查用
+        canPlay: (hero) => (hero.swordIntent || 0) < 3 ? '劍意不足 3，無法使用 [瞬・連擊]' : null,
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
             hero.swordIntent = Math.max(0, (hero.swordIntent || 0) - 3);
             log(`🗡️ 效果發動：劍意-3，觸發一次攻擊骰行動！`);

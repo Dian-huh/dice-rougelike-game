@@ -294,12 +294,10 @@ export class BattleScene extends Phaser.Scene {
         if (h.isPressured) add('😱', '威壓', '下次攻擊骰鎖定為 1，本回合無法使用主動技能');
         if (h.isVulnerable) add('⚠️', '破防', '受到的傷害 +2');
         if (h.stigma > 0) add('🔱', '聖痕', `敵方身上 ${h.stigma} 層（聖痕卡片與技能3依層數強化）`, h.stigma);
-        if (h.stance !== undefined) {
-            if (h.stance === 'DRAWN') add('🔪', '拔刀', '攻擊骰造成傷害時，對隨機敵人追加 2 次 1 點傷害');
-            else add('🌙', '收刀', '閃避成功時，對隨機敵人反擊 5 點傷害並回復 3 點HP');
+        // 角色專屬狀態由角色資料自己提供
+        if (typeof h.getStatusItems === 'function') {
+            h.getStatusItems().forEach(it => add(it.icon, it.name, it.detail, it.count ?? null));
         }
-        if (h.swordIntent > 0) add('💠', '劍意', `${h.swordIntent} 層（上限10；每5層使普攻/爆擊追加 1 點傷害）`, h.swordIntent);
-        if (h.insightStacks > 0) add('👁️', '慧眼', '下一次造成的傷害 +3');
         if (h.forceCritThisTurn) add('💥', '必定爆擊', '本回合攻擊必定觸發爆擊加成');
         if (h.doubleNextAction) add('⏩', '連打', '下一次攻擊骰行動執行 2 次');
         if (h.turnSpeedBonus > 0) add('💨', '速度加成', `本回合速度 +${h.turnSpeedBonus}`, h.turnSpeedBonus);
