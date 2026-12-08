@@ -24,6 +24,10 @@ export const MemberPanel = {
         const sv = (k) => (opts.shown && opts.shown[k] !== undefined) ? opts.shown[k] : member[k];   // 序列播放中以「顯示狀態」為準
         const dead = sv('hp') <= 0;
         const c = scene.add.container(x, y);
+        // EX（E2）：有 EX 條且有 EX 技能的成員；充滿時頭像可點擊發動
+        const exMax = member.exMax || 0;
+        const exVal = Math.min(exMax, Math.max(0, sv('exGauge') || 0));
+        const exReady = !dead && exMax > 0 && !!member.exSkill && exVal >= exMax - 1e-6;
 
         // 底板：點擊開狀態詳情；被敵人鎖定時紅框
         const bg = scene.add.rectangle(0, 0, w, h, dead ? 0x15151a : 0x111122, 0.92).setOrigin(0, 0);
@@ -32,9 +36,19 @@ export const MemberPanel = {
         c.add(bg);
         const hoverObjs = [bg];
 
-        // 頭像（先用色塊＋首字佔位；之後也是 EX 技能按鈕，暫時不互動）
+        // 頭像（先用色塊＋首字佔位）。EX 充滿時外框轉金、閃爍，點擊＝發動 EX 技能
         const pw = rx(170), ph = ry(170);
-        c.add(scene.add.rectangle(0, 0, pw, ph, dead ? 0x222226 : 0x2b3a4a).setOrigin(0, 0).setStrokeStyle(2, 0x000000));
+        const portrait = scene.add.rectangle(0, 0, pw, ph, dead ? 0x222226 : 0x2b3a4a).setOrigin(0, 0)
+            .setStrokeStyle(exReady ? 5 : 2, exReady ? 0xffdd55 : 0x000000);
+        c.add(portrait);
+        if (exReady) {
+            portrait.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onEx) opts.onEx(); });
+            hoverObjs.push(portrait);
+            const glow = scene.add.rectangle(0, 0, pw, ph, 0xffdd55, 1).setOrigin(0, 0).setAlpha(0.3);
+            c.add(glow);
+            const glowTween = scene.tweens.add({ targets: glow, alpha: 0.05, yoyo: true, repeat: -1, duration: 600 });
+            c.once('destroy', () => glowTween.stop());
+        }
         c.add(txt(pw / 2, ph / 2 + 6, member.name.charAt(0), font.initial, dead ? '#555555' : '#ffffff').setOrigin(0.5));
         c.add(txt(4, 0, `${dead ? '💀' : ''}${opts.isTargeted ? '🎯' : ''}${member.name}`, font.name, dead ? '#777777' : '#ffcc66'));
         if (!dead && member.overrideDice != null) {
@@ -94,16 +108,25 @@ export const MemberPanel = {
             c.once('destroy', () => hpTween.stop());   // 面板重建時停掉，避免畫到已銷毀的物件
         }
 
+        // EX 條（E2）：有 EX 的成員才畫；滿條時轉金色
+        if (!dead && exMax > 0) {
+            const g2 = scene.add.graphics();
+            const ey = ry(208), eh = ry(40), es = eh * 0.4;
+            const ex = rx(178), ew = rx(305);
+            const pts = (w) => [{ x: ex, y: ey }, { x: ex + w, y: ey }, { x: ex + w - es, y: ey + eh }, { x: ex, y: ey + eh }];
+            g2.fillStyle(0x0a0a0a, 1); g2.fillPoints(pts(ew), true);
+            if (exVal > 0) { g2.fillStyle(exReady ? 0xffcc33 : 0x33aaff, 1); g2.fillPoints(pts(ew * exVal / exMax), true); }
+            g2.lineStyle(2, exReady ? 0xffee88 : 0x33aaff, 1); g2.strokePoints(pts(ew), true);
+            c.add(g2);
+            c.add(txt(ex + 6, ey + eh / 2, `EX ${Math.floor(exVal)}/${exMax}`, 14, '#ffffff').setOrigin(0, 0.5));
+        }
+
         // QTE 佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：EX 條（空）、AP 三格全亮、招架鈕（灰色不可點）。純視覺，沒有接任何邏輯
         if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {
             const q = scene.add.graphics();
             const ey = ry(208), eh = ry(40), es = eh * 0.4;
             const para = (px, py, pw, ph, s) => [{ x: px + s, y: py }, { x: px + pw, y: py }, { x: px + pw - s, y: py + ph }, { x: px, y: py + ph }];
 
-            const ex = rx(178), ew = rx(305);
-            const exPts = [{ x: ex, y: ey }, { x: ex + ew, y: ey }, { x: ex + ew - es, y: ey + eh }, { x: ex, y: ey + eh }];
-            q.fillStyle(0x0a0a0a, 1); q.fillPoints(exPts, true);
-            q.lineStyle(2, 0x33aaff, 1); q.strokePoints(exPts, true);
 
             const apx = rx(487), apw = rx(70), apg = rx(1);
             for (let i = 0; i < 3; i++) {
@@ -117,7 +140,6 @@ export const MemberPanel = {
             q.lineStyle(2, 0x000000, 1); q.strokePoints(guardPts, true);
 
             c.add(q);
-            c.add(txt(ex + 6, ey + eh / 2, 'EX', 14, '#ffffff').setOrigin(0, 0.5));
             c.add(txt(rx(745), gy + gh / 2, ' 招\n架', 17, '#999999', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
         }
 

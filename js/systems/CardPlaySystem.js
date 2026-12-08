@@ -10,6 +10,7 @@
  */
 import { EffectEngine } from './EffectEngine.js';
 import { CombatSystem } from './CombatSystem.js';
+import { ExSystem } from './ExSystem.js';
 
 export class CardPlaySystem {
     /**
@@ -92,6 +93,10 @@ export class CardPlaySystem {
         // 消耗资源
         pool.mana -= effCost;
         deckSys.playCard(index);
+        // 🟢 E2：EX 充能（依持有者累計）：每實際花 1 費 +1；每使用 2 次卡片 +1（計數跨回合累積）
+        ExSystem.gain(hero, effCost);
+        hero.exCardUses = (hero.exCardUses || 0) + 1;
+        if (hero.exCardUses % 2 === 0) ExSystem.gain(hero, 1);
 
         // 🟢 利滾利效果生效中：每使用一張金幣詞條卡額外獲得20金幣
         if (hero.freeGoldCardsThisTurn && card.tags && card.tags.includes('金幣')) {

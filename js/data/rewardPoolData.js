@@ -143,6 +143,18 @@ export const STAT_POOL = [
             scene.hero.atkCount += 1;
             scene.appendLog(`✨ 攻擊次數 +1！現每次攻擊骰行動次數: ${scene.hero.atkCount}`, 'system');
         }
+    },
+    {
+        id: 'stat_hit_up',
+        name: '命中UP',
+        weight: 0.5,
+        shopAmount: 0.05,   // 商店固定給 +1 的機制不適用於命中，改由這裡指定數量
+        roll: () => 0.05,
+        desc: (amount) => `命中 +${Math.round(amount * 100)}% (上限 100%，可永久疊加)`,
+        apply: (scene, amount) => {
+            scene.hero.hit = Math.min(1, Math.round(((scene.hero.hit ?? 1) + amount) * 100) / 100);
+            scene.appendLog(`✨ 命中 +${Math.round(amount * 100)}%！現命中: ${Math.round(scene.hero.hit * 100)}%`, 'system');
+        }
     }
 ];
 
@@ -406,7 +418,7 @@ const BASE_REWARD_CARDS = [
                 log(`📖 效果發動：牌堆與棄牌堆中已無「聖痕」詞條卡片，抽取落空`);
             }
 
-            hero.stigma += 1;
+            combatSys.addStigma(hero, 1);
             log(`🔱 敵方附加 1 層聖痕 (現為 ${hero.stigma} 層)`);
         }
     },
@@ -585,7 +597,7 @@ const BASE_REWARD_CARDS = [
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
             const gain = hero.stigma > 5 ? 2 : 1;
-            hero.stigma += gain;
+            combatSys.addStigma(hero, gain);
             log(`🔱 效果發動：敵方附加 ${gain} 層聖痕 (現為 ${hero.stigma} 層)`);
         }
     },
@@ -622,7 +634,7 @@ const BASE_REWARD_CARDS = [
             const aliveEnemies = scene.enemies.filter(e => e.hp > 0);
             log(`💥 效果發動：對敵方全體造成 ${dmg} 點爆擊傷害！`);
             aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { tags: ['聖痕'], crit: true }));
-            hero.stigma += 3;
+            combatSys.addStigma(hero, 3);
             log(`🔱 敵方附加 3 層聖痕 (現為 ${hero.stigma} 層)`);
         }
     },
@@ -632,7 +644,7 @@ const BASE_REWARD_CARDS = [
         desc: '給予2層聖痕，下一張帶「聖痕」詞條的卡片費用-2',
         implemented: true,
         onPlay: (hero, enemy, combatSys, deckSys, log) => {
-            hero.stigma += 2;
+            combatSys.addStigma(hero, 2);
             hero.nextStigmaCardDiscount = (hero.nextStigmaCardDiscount || 0) + 2;
             log(`🔱 效果發動：敵方附加 2 層聖痕，下一張聖痕卡費用 -2`);
         }

@@ -1,5 +1,6 @@
 import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
+import { ExSystem } from './ExSystem.js';
 
 export class TurnSystem {
     static startTurn(party, enemies, turnCount, log) {
@@ -17,6 +18,7 @@ export class TurnSystem {
                 log(`🛡️ [開局被動發動] ${who}獲得 ${hero.startBlock} 點格擋！`, 'system');
             }
             EffectEngine.runHook('onTurnStart', hero, {combatSys: CombatSystem, log, team: CombatSystem.getTeam() });
+            ExSystem.gain(hero, 2);   // E2：每個回合開始 EX +2（第 1 回合也有）
         });
 
         enemies.forEach(enemy => {

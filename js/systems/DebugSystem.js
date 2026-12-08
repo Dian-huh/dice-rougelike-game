@@ -259,7 +259,7 @@ function runBattleCase(c) {
                 const d = getCharacterData(id);
                 const m = JSON.parse(JSON.stringify(d));
                 gameState._restoreFunctionFields(m, d);
-                Object.assign(m, { hp: 300, maxHp: 300, atk: 8, speedBonus: 100, gold: 100 });
+                Object.assign(m, { hp: 300, maxHp: 300, atk: 8, speedBonus: 100, hit: 1, gold: 100 });
                 return m;
             });
             const team = createTeam({ gold: 100 });
@@ -429,6 +429,7 @@ export const DebugSystem = {
         if (opts.speedBonus != null) hero.speedBonus = opts.speedBonus;
         if (opts.atkCount != null) hero.atkCount = opts.atkCount;
         if (opts.armorMax != null) hero.armorMax = opts.armorMax;
+        if (opts.hit != null) hero.hit = opts.hit;
 
         const deckSys = new DeckSystem(partyIds.flatMap(id => getCharacterDeck(id)));
         const members = [hero, ...partyIds.slice(1).map(id => {
@@ -900,5 +901,13 @@ export const DebugSystem = {
         }
         console.error(`⚠️ ${enemy.id} 在目前狀態下抽不到 ${intentId}，請用 opts 調整 ct / flags`);
     },
-
+    // 🧪 直接設定成員 EX 值：DEBUG.setEx(0, 9999) 充滿第一位成員
+    setEx(index = 0, value = 9999) {
+        const m = gameState.party[index];
+        if (!m) { console.error('⚠️ 沒有這位成員，目前隊伍:', gameState.party.map(x => x.id)); return; }
+        m.exGauge = Math.max(0, Math.min(m.exMax || 0, value));
+        const scene = this._game && this._game.scene.getScene('BattleScene');
+        if (scene && scene.scene.isActive()) scene.updateUI();
+        console.log(`🧪 ${m.id} EX = ${m.exGauge}/${m.exMax}`);
+    },
 };

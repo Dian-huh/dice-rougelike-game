@@ -5,6 +5,10 @@ import { critDamage, summonMove, allyMsg } from './sharedMoves.js';
 import { EffectEngine } from '../../systems/EffectEngine.js';
 
 const aliveSoldiers = (c) => (c.enemies || []).filter(e => e.hp > 0 && e.id === 'skeleton_soldier').length;
+const removeSpiritForm = (enemy) => {
+    enemy.activeEffects = (enemy.activeEffects || []).filter(e => e.id !== 'spirit_form');
+    enemy.damageImmuneChance = 0;
+};
 
 
 export const DEADCITY_ENEMIES = {
@@ -199,7 +203,7 @@ export const DEADCITY_ENEMIES = {
                 // （放在這裡而不是 getIntent，避免 Break 重新解析意圖時把旗標吃掉）
                 if (this.awakenPending) {
                     this.awakenPending = false;
-                    this.activeEffects = (this.activeEffects || []).filter(e => e.id !== 'spirit_form');
+                    removeSpiritForm(this);
                     this.ct = this.maxCt;
                     this.forceSlayerNext = true;
                     safeLog(`🗡️ ${this.name} 的魔劍覺醒完成：CT 補至上限，失去【靈體化】，下一擊必定發動【弒滅劍】！`);
@@ -312,7 +316,7 @@ export const DEADCITY_ENEMIES = {
                 const x = this.ct;
                 return {
                     id: 'ANNIHILATE_SWORD', type: 'SPECIAL', consumeCt: x,
-                    desc: `🗡️ 弒滅劍 (消耗全部CT[${x}]，使目標血量變為${Math.max(0, 50 - x * 10)}%最大血量，覺醒${x}回合)`,
+                    desc: `🗡️ 弒滅劍 (消耗全部CT[${x}]，使目標血量變為${Math.max(0, 50 - x * 10)}%最大血量，覺醒${x}回合並移除自身靈體化)`,
                     effects: ['ct', 'setFlag', 'damage', 'log', 'effect'],
                     // 全部以「執行當下」的 CT 與目標血量結算，不是預告時的數字
                     capture: {
@@ -335,7 +339,12 @@ export const DEADCITY_ENEMIES = {
                     logWhen: (c) => c.need <= 0,
                     logMsg: (c) => `🗡️ ${c.target.name} 的血量已低於 ${c.targetPct}%，這一劍沒有造成傷害。`,
                     effect: [{ id: 'death_awakening', n: (c) => c.x, mode: 'refresh' }],
-                    effectMsg: (c) => `⚔️ ${c.attacker.name} 進入【覺醒】狀態 (${c.x} 回合)！`
+                    effectMsg: (c) => `⚔️ ${c.attacker.name} 進入【覺醒】狀態 (${c.x} 回合)！`,
+                    run: (c) => {
+                        const hadSpiritForm = !!EffectEngine.getEntry(c.attacker, 'spirit_form') || c.attacker.damageImmuneChance > 0;
+                        removeSpiritForm(c.attacker);
+                        if (hadSpiritForm) c.log(`👻 ${c.attacker.name} 失去【靈體化】！`);
+                    }
                 };
             },
         }),

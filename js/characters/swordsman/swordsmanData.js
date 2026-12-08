@@ -1,6 +1,7 @@
 // js/characters/swordsman/swordsmanData.js
 import { EffectEngine } from '../../systems/EffectEngine.js';
 import { BASE_CHARACTER_FIELDS } from '../characterBaseFields.js';
+import { ExSystem } from '../../systems/ExSystem.js';
 
 // ---- 內部小工具（劍豪專屬，不放進共用系統） ----
 
@@ -60,11 +61,14 @@ export const SWORDSMAN_DATA = {
     speedBonus: 2,
     atkCount: 2,
     armorMax: 2,
+    hit: 0.25,
+    exMax: 50,
 
     // 🟢 劍豪專屬欄位
     stance: 'SHEATHED',        // 'SHEATHED'(收刀) / 'DRAWN'(拔刀)
     swordIntent: 0,            // 劍意，上限10（clampIntent 統一夾住）
     insightStacks: 0,          // 慧眼，上限1
+    swordIntentSpent: 0,       // 本場已消耗劍意（EX 技能的 X；單場狀態）
     turnCritBonus: 0,          // 花風・薄紅舞用：單回合暴擊增益，每回合開始由 TurnSystem 重置
     forceCritThisTurn: false,  // 花風・薄紅舞用：單回合必定爆擊旗標，每回合開始由 TurnSystem 重置
 
@@ -92,6 +96,11 @@ export const SWORDSMAN_DATA = {
             log(`✨ [主動技能] 切換至【拔刀】狀態，劍意+3`);
         }
         this.cdActiveSkill = 1;
+    },
+
+    // 被動：每消耗 1 層劍意 EX +1（由 CombatSystem.consumeSwordIntent 呼叫）
+    onSwordIntentSpent(n) {
+        ExSystem.gain(this, n);
     },
 
     // 戰鬥面板用：回傳角色專屬的短標籤（面板最多顯示 3 個）
@@ -124,6 +133,7 @@ export const SWORDSMAN_DATA = {
         this.stance = 'SHEATHED';
         this.swordIntent = 0;
         this.insightStacks = 0;
+        this.swordIntentSpent = 0;
     },
 
     diceSkills: {
@@ -146,15 +156,16 @@ export const SWORDSMAN_DATA = {
         2: {
             name: '技能1',
             scope: 'SINGLE_ENEMY',
+            ranged: (hero) => hero.stance === 'SHEATHED',   // 只有收刀版（剎那）是遠程
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 const insightBonus = consumeInsightBonus(hero, log);
                 if (hero.stance === 'SHEATHED') {
                     // 剎那：造成單體5點傷害，劍意+1，若劍意>5，再對同目標造成劍意層數點傷害
                     let dmg = 5 + insightBonus;
                     log(`⚔️ 觸發 [技能1:剎那] 造成 ${dmg} 點傷害`);
-                    combatSys.applyDamageToTarget(enemy, dmg, log);
+                    const res = combatSys.applyDamageToTarget(enemy, dmg, log, null, null, { ranged: true });
                     addSwordIntent(hero, 1);
-                    if (hero.swordIntent > 5 && enemy.hp > 0) {
+                    if (!(res && res.missed) && hero.swordIntent > 5 && enemy.hp > 0) {
                         log(`🗡️ 劍意超過5層，追加 ${hero.swordIntent} 點傷害！`);
                         combatSys.applyDamageToTarget(enemy, hero.swordIntent, log);
                     }
@@ -165,7 +176,7 @@ export const SWORDSMAN_DATA = {
                     combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { crit: true });
 
                     if ((hero.swordIntent || 0) >= 2) {
-                        addSwordIntent(hero, -2);
+                        combatSys.consumeSwordIntent(hero, 2);
                         const hits = hero.swordIntent || 0;
                         log(`🗡️ 劍意-2 (現為 ${hero.swordIntent} 層)，追加 ${hits} 次 1 點傷害`);
                         for (let i = 0; i < hits; i++) {
@@ -212,7 +223,7 @@ export const SWORDSMAN_DATA = {
                     const dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + insightBonus;
 
                     if ((hero.swordIntent || 0) >= 3) {
-                        addSwordIntent(hero, -3);
+                        combatSys.consumeSwordIntent(hero, 2);
                         log(`💥 觸發 [技能2:清風明月] 劍意-3 (現為 ${hero.swordIntent} 層)，升級為對全體造成 ${dmg} 點爆擊傷害！`);
                         aliveEnemies.forEach(en => combatSys.applyDamageToTarget(en, dmg, log, null, null, { crit: true }));
                     } else {
@@ -269,7 +280,7 @@ export const SWORDSMAN_DATA = {
                         combatSys.applyDamageToTarget(enemy, atkVal, log);
                     }
                     log(`⚔️ 觸發 [技能3:蝴蝶刃・萬華蝶] 造成 ${hits} 次 ${atkVal} 點傷害，消耗全部劍意`);
-                    hero.swordIntent = 0;
+                    combatSys.consumeSwordIntent(hero, hero.swordIntent || 0);
                     if (insightBonus > 0 && enemy.hp > 0) {
                         const critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);;
                         log(`👁️ 慧眼被消耗，追加 ${critDmg} 點爆擊傷害！`);
@@ -284,5 +295,34 @@ export const SWORDSMAN_DATA = {
                 }
             }
         }
-    }
+    },
+    exSkill: {
+        name: '鏡花水月',   // 暫名，可自行改
+        desc: '消耗全部劍意，使敵方全體破防，\n並造成1次全體(爆擊傷害+2X)點傷害\n(X為本場已消耗的劍意數)；若慧眼被消耗，獲得10層劍意',
+        scope: 'ALL_ENEMIES',
+        execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
+            const targets = (enemies || []).filter(e => e.hp > 0);   // 不排除飛翔
+            combatSys.consumeSwordIntent(hero, hero.swordIntent || 0);   // 發動中不充能（ExSystem._exActive）
+            const x = hero.swordIntentSpent || 0;
+            log(`🌸 [EX:鏡花水月] 消耗全部劍意，本場已消耗劍意共 ${x} 層！`);
+            targets.forEach(en => {
+                if (en.isBreak) return;
+                en.isOD = false;
+                en.od = 0;
+                en.isBreak = true;
+                combatSys._onEnemyBreak();
+                combatSys.resolveEnemyIntent(en);
+            });
+            log(`🛡️ [EX:鏡花水月] 敵方全體進入 Break 狀態！`);
+            const insightConsumed = consumeInsightBonus(hero, log) > 0;
+            const finalDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + 2 * x;
+            log(`💥 [EX:鏡花水月] 全體造成 ${finalDmg} 點爆擊傷害！`);
+            combatSys.emitHold(1000);
+            targets.forEach(en => { if (en.hp > 0) combatSys.applyDamageToTarget(en, finalDmg, log, null, null, { crit: true }); });
+            if (insightConsumed) {
+                addSwordIntent(hero, 10);
+                log(`🗡️ 慧眼被消耗，獲得 10 層劍意 (現為 ${hero.swordIntent} 層)`);
+            }
+        }
+    },
 };

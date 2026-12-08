@@ -5,7 +5,7 @@ export const HERO_CARD_DEFS = [
         id: 'YS_01', name: '重擊', cost: 2, desc: '造成 4 點傷害',theme: '戰技',
         scope: 'SINGLE_ENEMY', tags: [],
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            combatSys.applyDamageToTarget(enemy, 4, log);
+            combatSys.applyDamageToTarget(enemy, 4, log, null, null, { ranged: true });
         }
     },
     { 
@@ -21,7 +21,7 @@ export const HERO_CARD_DEFS = [
         id: 'YS_03', name: '聖痕印記', cost: 1, desc: '給敵方 1 層聖痕',theme: '聖騎士',
         scope: 'SELF', tags: ['聖痕'],
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            hero.stigma += 1;
+            combatSys.addStigma(hero, 1);
             log(`🔱 效果發動：敵方附加 1 層聖痕 (現為 ${hero.stigma} 層)`);
         }
     },

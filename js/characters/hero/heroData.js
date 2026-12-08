@@ -1,4 +1,5 @@
 import { BASE_CHARACTER_FIELDS } from '../characterBaseFields.js';
+import { ExSystem } from '../../systems/ExSystem.js';
 
 export const HERO_DATA = {
     id: 'hero',
@@ -13,9 +14,18 @@ export const HERO_DATA = {
     speedBonus: 0,
     atkCount: 1,
     armorMax: 3,
+    hit: 0.5,
+    exMax: 50,
     // 戰鬥面板用：回傳角色專屬的短標籤（面板最多顯示 3 個）
     getPanelTags() {
         return this.stigma > 0 ? [`聖痕 ${this.stigma}`] : [];
+    },
+
+    // 被動：每累計獲得 5 層聖痕 EX +2（累計獲得層數，聖痕被歸零也不影響；由 CombatSystem.addStigma 呼叫）
+    onStigmaGained(n) {
+        const after = Math.floor((this.stigmaGained || 0) / 5);
+        const before = Math.floor(((this.stigmaGained || 0) - n) / 5);
+        if (after > before) ExSystem.gain(this, (after - before) * 2);
     },
 
     // 🟢 新增：scope 標籤，供 BattleScene 判斷是否需要跳出目標選擇 UI
@@ -31,7 +41,7 @@ export const HERO_DATA = {
             execute: (hero, enemy, combatSys, log) => {
                 const atkVal = combatSys.getEffectiveAtk(hero);
                 log(`⚔️ 觸發 [1:普通攻擊] 造成 ${atkVal} 基礎傷害並給予1層聖痕(現有聖痕: ${hero.stigma})`);
-                hero.stigma += 1;
+                combatSys.addStigma(hero, 1);
                 combatSys.applyDamageToTarget(enemy, atkVal, log, null, null, { tags: ['聖痕'] });
             }
         },
@@ -52,7 +62,7 @@ export const HERO_DATA = {
             execute: (hero, enemy, combatSys, log) => {
                 let critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
                 let holyDmg = hero.stigma/2;
-                hero.stigma += 1;
+                combatSys.addStigma(hero, 1);
                 log(`💥 觸發 [3:爆擊攻擊] 造成 ${critDmg} 點傷害並給予1層聖痕(現有聖痕: ${hero.stigma})`);
                 combatSys.applyDamageToTarget(enemy, critDmg, log, null, null, { tags: ['聖痕'], crit: true });
             }
@@ -61,20 +71,25 @@ export const HERO_DATA = {
         4: {
             name: '技能2',
             scope: 'ALL_ENEMIES',
-            execute: (hero, enemy, combatSys, log) => {
-                let s2Dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
-                let enemyWasVulnerable = enemy.isVulnerable;
-                log(`💥 觸發 [4:技能2] 造成 ${s2Dmg} 點爆擊傷害！`);
-                combatSys.applyDamageToTarget(enemy, s2Dmg, log, null, null, { tags: ['聖痕'], crit: true });
+            execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
+                // ALL_ENEMIES 只呼叫一次：傷害先算一次，增益與聖痕整招只加一次
+                const targets = combatSys.getHittableEnemies(enemies);
+                if (targets.length === 0) return;
+                const s2Dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
+                let anyVulnerable = false;
+                log(`💥 觸發 [4:技能2] 對全體造成 ${s2Dmg} 點爆擊傷害！`);
+                targets.forEach(en => {
+                    if (en.hp <= 0) return;
+                    const wasVulnerable = en.isVulnerable;
+                    combatSys.applyDamageToTarget(en, s2Dmg, log, null, null, { tags: ['聖痕'], crit: true });
+                    if (wasVulnerable || en.isVulnerable) anyVulnerable = true;
+                });
                 hero.battleCritBonus += 3;
-                if (enemyWasVulnerable || enemy.isVulnerable) {
-                    hero.battleCritBonus += 6;
-                    // 下面兩行 log 內的 hero.critBonus + hero.battleCritBonus 建議也換成 combatSys.getEffectiveCritBonus(hero)
-                }
-                hero.stigma += 2;
-                log(`賦予2層聖痕(現有聖痕: ${hero.stigma})`)
-                
+                if (anyVulnerable) hero.battleCritBonus += 6;
+                combatSys.addStigma(hero, 2);
+                log(`賦予2層聖痕(現有聖痕: ${hero.stigma})`);
             }
+                
         },
         5: {
             name: '閃避',
@@ -101,5 +116,21 @@ export const HERO_DATA = {
                 }
             }
         }
-    }
+    },
+    exSkill: {
+        name: '為女神獻上勝利的至高一擊',   // 暫名，可自行改
+        desc: '對敵方全體造成 1.5 倍 (攻擊力+爆擊增益+聖痕層數) 點傷害 (AP 加成待 QTE 實作)',
+        scope: 'ALL_ENEMIES',
+        execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
+            const extraAp = 0;   // TODO(QTE)：額外消耗全部 AP，每 1 點倍率 +0.5
+            const mult = 1.5 + 0.5 * extraAp;
+            const base = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + (hero.stigma || 0);
+            const dmg = Math.round(base * mult);
+            const targets = (enemies || []).filter(e => e.hp > 0);   // 不排除飛翔；先取快照，戰鬥中新召喚的不受影響
+            log(`為女神獻上勝利的至高一擊!!! \n對全體造成 ${dmg} 點爆擊傷害！`);
+            targets.forEach(en => {
+                if (en.hp > 0) combatSys.applyDamageToTarget(en, dmg, log, null, null, { tags: ['聖痕'], crit: true });
+            });
+        }
+    },
 };

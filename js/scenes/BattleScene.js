@@ -16,6 +16,7 @@ import { ActorView } from '../systems/ActorView.js';
 import { EnemyCell } from '../systems/EnemyCell.js';
 import { getIntentIcon } from '../systems/IntentIcon.js';
 import { STATUS_ICONS, STATUS_ICON_DEFAULT } from '../data/statusIcons.js';
+import { ExSystem } from '../systems/ExSystem.js';
 
 // ============================================================
 // 🟢 戰報逐行播放：遊戲邏輯仍是「一瞬間結算完」，但訊息會排隊、一句一句慢慢顯示。
@@ -330,9 +331,13 @@ export class BattleScene extends Phaser.Scene {
         const stats = [
             `速度加值：+${CombatSystem.getEffectiveSpeedBonus(m)}`,
             `回復量：x${(m.healRatio || 0) + (m.battleHealBonus || 0)}`,
+            `命中：${Math.round(CombatSystem.getEffectiveHit(m) * 100)}%`,
             ...(m.startBlock ? [`開局格擋：+${m.startBlock}`] : [])
         ];
-        const body = `【數值】\n${stats.join('　')}\n\n【狀態】\n` +
+        const exLine = (m.exSkill && m.exMax > 0)
+            ? `\n\n【EX技能】${m.exSkill.name}（${Math.floor(m.exGauge || 0)}/${m.exMax}）\n${m.exSkill.desc || ''}`
+            : '';
+        const body = `【數值】\n${stats.join('　')}${exLine}\n\n【狀態】\n` +
             (lines.length > 0 ? lines.join('\n') : '目前沒有任何狀態效果。');
 
         const container = this.add.container(0, 0).setDepth(1800);
@@ -1070,6 +1075,19 @@ export class BattleScene extends Phaser.Scene {
         this.openDicePicker(`請選擇 ${member.name} 下一次攻擊骰的指定數字 (1~6):`, null);
     }
 
+    // 🟢 E2：成員 EX 技能（點成員面板頭像）。與出卡片相同的鎖定條件，只能在準備階段使用
+    useMemberEx(member) {
+        if (this._battleOver || this.isPickingTarget || this.rerollPromptContainer
+            || this._logBusy() || this._stepPaused || this._attackFlowRunning) return;
+        this._sequenceActive = false;
+        const reason = ExSystem.canUse(member, this.enemies);
+        if (reason) { this.appendLog(reason, 'system'); return; }
+        ExSystem.use(CombatSystem, member, this.battleCtx, this);
+        this.renderHandUI();
+        this.updateUI();
+        this.checkBattleEnd();
+    }
+
     // 成員倒下：卡片留在牌堆（由 canPlayCard 擋下），戰後才移除；隊長倒下時由下一位存活成員接手畫面上的 hero（S5 起不再需要）
     onMemberDeath(member) {
         if (this.party.every(m => m.hp <= 0)) return;   // 全滅由 checkBattleEnd 處理
@@ -1330,6 +1348,7 @@ export class BattleScene extends Phaser.Scene {
         const jitter = (((this._hitSeq = (this._hitSeq || 0) + 1) % 5) - 2) * 12;   // 不用亂數，避免干擾種子測試
         const x = a.x + jitter, y = a.y - a.h * 0.2;
         if (ev.type === 'DODGE') { this._floatText(x, y, '閃避', '#ffee88', 40); return; }
+        if (ev.type === 'MISS') { this._floatText(x, y, 'Miss', '#aaaaaa', 44); return; }
         if (ev.type === 'IMMUNE') { this._floatText(x, y, '免疫', '#bbbbbb', 40); return; }
         if (ev.type === 'HEAL') { this._floatText(x, y, `+${ev.amount}`, '#55ee77', 44); return; }
         if (ev.amount > 0) {
@@ -1737,7 +1756,8 @@ export class BattleScene extends Phaser.Scene {
                 battleOver: this._battleOver,
                 statusItems: this.getHeroStatusItems(m),
                 onClick: () => this.toggleStatusPanel(m),
-                onSkill: () => this.useMemberSkill(m)
+                onSkill: () => this.useMemberSkill(m),
+                onEx: () => this.useMemberEx(m)
             });
             (panel.hoverObjects || []).forEach(o => this._registerHover(o, m));
             this._memberPanels.push(panel);

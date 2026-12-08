@@ -28,4 +28,8 @@ export const BASE_CHARACTER_FIELDS = {
     nextStigmaCardDiscount: 0,
     exGauge: 0,    // EX 條目前值（單場戰鬥狀態，預留給 QTE 階段）
     exMax: 0,      // EX 條上限；0＝此角色尚未啟用 EX
+    exCardUses: 0,
+    hit: 1,
+    battleHitBonus: 0,
+    stigmaGained: 0,
 };

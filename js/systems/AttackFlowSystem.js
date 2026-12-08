@@ -194,7 +194,9 @@ export const AttackFlowSystem = {
     _resolveScopeAndTarget(ctx, hero, actionDice) {
         const { enemies } = ctx;
         const skill = hero.diceSkills[actionDice];
-        const scope = (skill && skill.scope) || 'SINGLE_ENEMY';
+        // scope 可為字串，或 (hero) => 字串（技能隨狀態改變是否需要選目標時使用）
+        const rawScope = skill && skill.scope;
+        const scope = (typeof rawScope === 'function' ? rawScope(hero) : rawScope) || 'SINGLE_ENEMY';
         const aliveEnemies = enemies.filter(e => e.hp > 0);
 
         if (scope === 'SINGLE_ENEMY') {
@@ -221,17 +223,21 @@ export const AttackFlowSystem = {
 
         CombatSystem.setActingMember(hero);   // 擊殺歸屬、凍傷來源算在行動者身上
         const checkFlyingState = savedFlyingState !== null ? savedFlyingState : (targetEnemy ? targetEnemy.isFlying : false);
-
-        if (targetEnemy && checkFlyingState) {
-            ctx.log(`💨 ${targetEnemy.name} 處於【飛翔】狀態，攻擊骰完全打不中！`, 'player');
-            CombatSystem.tickActionDOT(hero, (m) => ctx.log(m, 'player'));
-            return;
-        }
+        // 🟢 E1：遠程技能可打到飛翔中的敵人。ranged 可為布林或 (hero) => 布林
+        const isRanged = typeof skill.ranged === 'function' ? skill.ranged(hero) : !!skill.ranged;
+        const flyingTargets = isRanged ? [] : targetEnemy
+            ? (checkFlyingState ? [targetEnemy] : [])
+            : ctx.enemies.filter(enemy => enemy.hp > 0 && enemy.isFlying);
         CombatSystem.beginFx(hero, skill.hitFx);
+        const restoreFlyingMissTargets = CombatSystem.pushFlyingMissTargets(flyingTargets);
         try {
             skill.execute(hero, targetEnemy, CombatSystem, (m) => ctx.log(m, 'player'), flowState, ctx.enemies);
         } finally {
-            CombatSystem.endFx();
+            try {
+                CombatSystem.endFx();
+            } finally {
+                restoreFlyingMissTargets();
+            }
         }
         CombatSystem.tickActionDOT(hero, (m) => ctx.log(m, 'player'));
     },
@@ -300,19 +306,12 @@ export const AttackFlowSystem = {
         const hero = ctx._solo.actor;
         const repeatCount = CombatSystem.getRepeatCount(hero);
 
-        if (scope === 'SELF') {
+        if (scope === 'SELF' || scope === 'ALL_ENEMIES') {
             for (let r = 0; r < repeatCount; r++) {
                 if (hero.hp <= 0) break;
+                if (scope === 'ALL_ENEMIES' && enemies.every(e => e.hp <= 0)) break;
                 this._executePlayerDiceActionSolo(ctx, actionDice, null);
             }
-        } else if (scope === 'ALL_ENEMIES') {
-            enemies.forEach(enemy => {
-                if (enemy.hp <= 0 || hero.hp <= 0) return;
-                const wasFlying = enemy.isFlying;
-                for (let r = 0; r < repeatCount; r++) {
-                    if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceActionSolo(ctx, actionDice, enemy, wasFlying);
-                }
-            });
         } else if (chosenTarget && chosenTarget.hp > 0) {
             const wasFlying = chosenTarget.isFlying;
             for (let r = 0; r < repeatCount; r++) {
@@ -400,19 +399,13 @@ export const AttackFlowSystem = {
             ctx.log(`⚡ 連打算計生效：[${actionDice}點] 連發 2 次！`, 'player');
         }
 
-        if (scope === 'SELF') {
+        if (scope === 'SELF' || scope === 'ALL_ENEMIES') {
+            // 只呼叫 execute 一次；ALL_ENEMIES 由技能自己處理 enemies
             for (let r = 0; r < repeatCount; r++) {
                 if (hero.hp <= 0) break;
+                if (scope === 'ALL_ENEMIES' && enemies.every(e => e.hp <= 0)) break;
                 this._executePlayerDiceAction(ctx, actionDice, null);
             }
-        } else if (scope === 'ALL_ENEMIES') {
-            enemies.forEach(enemy => {
-                if (enemy.hp <= 0 || hero.hp <= 0) return;
-                const wasFlying = enemy.isFlying;   // 多次攻擊時狀態一致
-                for (let r = 0; r < repeatCount; r++) {
-                    if (hero.hp > 0 && enemy.hp > 0) this._executePlayerDiceAction(ctx, actionDice, enemy, wasFlying);
-                }
-            });
         } else if (chosenTarget && chosenTarget.hp > 0) {
             const wasFlying = chosenTarget.isFlying;
             for (let r = 0; r < repeatCount; r++) {

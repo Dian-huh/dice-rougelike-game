@@ -30,7 +30,7 @@ export const EFFECT_REGISTRY = {
         getStatusText: (entry) => `聖痕君臨 x${entry.stacks} (每回合給敵方 ${entry.stacks} 層聖痕)`,
         onTurnStart: (hero, entry, ctx) => {
             if (entry.stacks > 0) {
-                hero.stigma += entry.stacks;
+                ctx.combatSys.addStigma(hero, entry.stacks);
                 ctx.log(`🔱 [加護:聖痕君臨] 對敵方施加 ${entry.stacks} 層聖痕 (現為 ${hero.stigma} 層)`, 'system');
             }
         }

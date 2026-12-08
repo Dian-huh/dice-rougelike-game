@@ -3,6 +3,7 @@ import { EffectEngine } from './EffectEngine.js';
 import { EFFECT_REGISTRY } from '../data/effectRegistry.js';
 import { DOT_TYPES } from '../data/dotRegistry.js'; 
 import { MoveRunner } from './MoveRunner.js';
+import { ExSystem } from './ExSystem.js';
 import './moveHandlers.js';   // 註冊 MoveRunner 基本 handlers（僅副作用）
 // js/systems/CombatSystem.js
 export class CombatSystem {
@@ -34,6 +35,12 @@ export class CombatSystem {
     static getActingMember() {
         const a = this._actingMember;
         return (a && this.isPartyMember(a)) ? a : this.getLead();
+    }
+
+    static pushFlyingMissTargets(targets) {
+        const previous = this._flyingMissTargets || null;
+        this._flyingMissTargets = new Set(targets);
+        return () => { this._flyingMissTargets = previous; };
     }
 
     // 團隊魔力上限：max + floor((總和 − max) / 2)；以開戰名單計算，倒下的成員仍然算在內
@@ -272,6 +279,31 @@ export class CombatSystem {
         return null;
     }
 
+    // 🟢 E2：敵方進入 Break，我方全體 EX +3（每隻進入 Break 的敵人各算一次，含兄弟同心連帶）
+    static _onEnemyBreak() {
+        this.getParty().forEach(m => ExSystem.gain(m, 3));
+    }
+
+    // 🟢 E3：聖痕統一入口。累計獲得層數（stigmaGained，單場）並通知持有者自己的被動
+    static addStigma(owner, n = 1) {
+        if (!owner || !(n > 0)) return;
+        owner.stigma = (owner.stigma || 0) + n;
+        owner.stigmaGained = (owner.stigmaGained || 0) + n;
+        if (typeof owner.onStigmaGained === 'function') owner.onStigmaGained(n);
+    }
+
+    // 🟢 E3：劍意消耗統一入口。以「實際減少量」累計 swordIntentSpent，並通知持有者的被動；回傳實際消耗量
+    static consumeSwordIntent(owner, n) {
+        const have = owner.swordIntent || 0;
+        const spent = Math.max(0, Math.min(have, n));
+        owner.swordIntent = have - spent;
+        if (spent > 0) {
+            owner.swordIntentSpent = (owner.swordIntentSpent || 0) + spent;
+            if (typeof owner.onSwordIntentSpent === 'function') owner.onSwordIntentSpent(spent);
+        }
+        return spent;
+    }
+
     // 兄弟同心：source 剛進入 Break 時，讓 linkedBreakIds 內的其他存活敵人一起 Break
     static _propagateBreak(source, log) {
         const ids = source.linkedBreakIds;
@@ -281,6 +313,7 @@ export class CombatSystem {
             e.isOD = false;
             e.od = 0;
             e.isBreak = true;
+            this._onEnemyBreak();
             if (log) log(`🔗 ${source.name} 陷入 Break，${e.name} 受【兄弟同心】影響一同 Break！`);
             this.resolveEnemyIntent(e);
         });
@@ -393,6 +426,25 @@ export class CombatSystem {
     }
 
     static applyDamageToTarget(target, rawDmg, logCallback, enemies, attacker = null, opts = {}) {  // 🟢 Stage 5-6：新增 enemies / attacker 參數
+
+        if (this._flyingMissTargets && this._flyingMissTargets.has(target)) {
+            this._hitLog(logCallback, `💨 ${target.name} 處於【飛翔】狀態，攻擊骰完全打不中！`);
+            this.emitHit({ type: 'MISS', target, amount: 0 });
+            return { missed: true };
+        }
+
+        // 🟢 E1：遠程命中判定（在閃避之前）。miss 回傳 { missed: true }，其他路徑維持回傳 undefined
+        // 命中 >= 1 時不呼叫 Math.random，保持既有種子基準不變
+        if (opts.ranged) {
+            const shooter = attacker || this.getActingMember();
+            const hitRate = shooter ? this.getEffectiveHit(shooter) : 1;
+            if (hitRate < 1 && Math.random() >= hitRate) {
+                this._hitLog(logCallback, `💨 攻擊沒有命中 ${target.name} (命中率 ${Math.round(hitRate * 100)}%)`);
+                this.emitHit({ type: 'MISS', target, amount: 0 });
+                return { missed: true };
+            }
+        }
+
         // 🟢 敵人隨區域成長：只有「帶 dmgMul 的攻擊者」造成的傷害會被放大，
         // 放在格擋/閃避之前，防禦仍照常吸收，log 顯示的也是放大後的數字
         if (attacker && attacker.dmgMul > 1 && !opts.noScale) {
@@ -439,7 +491,7 @@ export class CombatSystem {
         if (typeof target.onTakeHit === 'function') {
             target.onTakeHit(logCallback);
         }
-        if (!wasBreak && target.isBreak) this._propagateBreak(target, logCallback);
+        if (!wasBreak && target.isBreak) { this._onEnemyBreak(); this._propagateBreak(target, logCallback); }
 
         // 🟢 若這一擊讓敵人當場進入Break，立刻重新驗證意圖並更新顯示，
         // 不要等到敵人真正執行動作時才切換，避免玩家看到過期的預告文字
@@ -629,7 +681,7 @@ export class CombatSystem {
             const missingTenths = Math.floor(((attacker.maxHp - attacker.hp) / attacker.maxHp) * 10);
             if (missingTenths > 0) {
                 const bonusDmg = missingTenths * 2;
-                const bonusShock = missingTenths * 2;
+                const bonusShock = missingTenths * 1;
                 safeLog(`🐉 ${attacker.name} 的【龍王的傲氣】發動（已損失 ${missingTenths * 10}% 血量），額外造成 ${bonusDmg} 點傷害與 ${bonusShock} 層【電擊】！`);
                 this.applyDamageToTarget(target, bonusDmg, safeLog, pool, attacker, { noProc: true, noScale: true });
                 if (target.hp > 0) {
@@ -851,11 +903,13 @@ export class CombatSystem {
     static resetBattleScopedStats(hero) {
         hero.block = 0;
         hero.stigma = 0;
+        hero.stigmaGained = 0;
         hero.battleCritBonus = 0;
         hero.battleHealBonus = 0;
         hero.battleAtkBonus = 0;
         hero.battleMaxManaBonus = 0;
         hero._iaidoConsumedStacks = 0;
+        hero.battleHitBonus = 0;
         // 🟢 閃避次數與護甲受擊狀態同屬「單場戰鬥內臨時狀態」，
         // 上一場戰鬥結束時沒清空的話，玩家還沒開打就帶著上一場的閃避次數／破防倒數進場
         hero.dodgeCount = 0;
@@ -865,7 +919,9 @@ export class CombatSystem {
 
         // 角色專屬的單場戰鬥狀態由角色自己重置（資料裡有 resetBattleState 才呼叫）
         if (typeof hero.resetBattleState === 'function') hero.resetBattleState();
-        hero.exGauge = 0;   // EX 條為單場戰鬥狀態（預留，QTE 階段啟用）
+        hero.exGauge = 0;   // EX 條為單場戰鬥狀態
+        hero.exCardUses = 0;
+        hero._exActive = false;
 
         // 🟢 獨立於角色判斷：turnCritBonus/forceCritThisTurn 現在任何角色都可能透過抽卡(KG_03)取得
         hero.turnCritBonus = 0;
@@ -938,6 +994,11 @@ export class CombatSystem {
             return !alive.some(o => o !== e && guards.includes(o.id));
         });
         return result.length > 0 ? result : alive;
+    }
+
+    // 🟢 E0：全體技能用。回傳所有存活敵人；飛翔命中由傷害流程判定
+    static getHittableEnemies(enemies) {
+        return (enemies || []).filter(e => e.hp > 0);
     }
 
     static getEffectiveEnemyAtk(enemy) {
@@ -1045,6 +1106,12 @@ export class CombatSystem {
 
     static getEffectiveArmorMax(entity) {
         return (entity.armorMax || 0) + EffectEngine.getLiveStatBonus(entity, 'armor');
+    }
+
+    // 🟢 E1：有效命中 0~1。沒有 hit 欄位的實體視為 1（必中）
+    static getEffectiveHit(entity) {
+        const v = (entity.hit ?? 1) + (entity.battleHitBonus || 0) + EffectEngine.getLiveStatBonus(entity, 'hit');
+        return Math.max(0, Math.min(1, v));
     }
 
     // 🟢 Stage 5-1 新增：卡片動態費用計算

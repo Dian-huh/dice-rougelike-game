@@ -206,7 +206,7 @@ export class ShopSystem {
             if (!this.canPay(gameState, price)) return false;
             const applyTo = (member) => {
                 const adapter = { hero: member, team: gameState.team, party: gameState.party, appendLog: () => {} };
-                choices.forEach(stat => stat.apply(adapter, 1));
+                choices.forEach(stat => stat.apply(adapter, stat.shopAmount ?? 1));
                 gameState.team.gold -= price;
                 scene._shopState.stats += 1;
                 SaveSystem.save(gameState);
@@ -218,7 +218,7 @@ export class ShopSystem {
                 applyTo(gameState.party[0]);
             }
             return true;
-        }, item => item.desc(1), 'stats');
+        }, item => item.desc(item.shopAmount ?? 1), 'stats');
     }
 
     static showChoiceUI(scene, gameState, title, choices, onChoose, desc = item => item.desc, refreshType = null) {

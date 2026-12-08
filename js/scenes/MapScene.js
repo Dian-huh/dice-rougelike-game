@@ -80,7 +80,7 @@ export class MapScene extends Phaser.Scene {
             const nameText = this.add.text(x, Y(y - 160), data.name, { fontSize: px(19), fill: '#ffffff' }).setOrigin(0.5);
 
             const statsText = this.add.text(x, Y(y - 60),
-                `HP: ${data.maxHp}\n攻擊力: ${data.atk}\n魔力: ${data.maxMana}\n爆擊增益: +${data.critBonus || 0}\n速度加值: +${data.speedBonus || 0}\n攻擊次數: ${data.atkCount || 1}`,
+                `HP: ${data.maxHp}\n攻擊力: ${data.atk}\n魔力: ${data.maxMana}\n爆擊增益: +${data.critBonus || 0}\n速度加值: +${data.speedBonus || 0}\n攻擊次數: ${data.atkCount || 1}\n命中: ${Math.round((data.hit ?? 1) * 100)}%`,
                 { fontSize: px(13), fill: '#aaddff', align: 'center', lineSpacing: S(6) }
             ).setOrigin(0.5);
 

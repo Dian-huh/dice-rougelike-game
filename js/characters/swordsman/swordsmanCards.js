@@ -39,7 +39,7 @@ export const SWORDSMAN_CARD_DEFS = [
         canPlay: (hero) => (hero.swordIntent || 0) < 2 ? '劍意不足 2，無法使用 [花風・比翼舞]' : null,
         getCost: (hero) => Math.max(0, 2 - Math.floor((hero.swordIntent || 0) / 5)),
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            hero.swordIntent = Math.max(0, (hero.swordIntent || 0) - 2);
+            combatSys.consumeSwordIntent(hero, 2);
             log(`🌸 效果發動：劍意-2 (現為 ${hero.swordIntent} 層)，請指定下次攻擊骰點數`);
             if (scene) {
                 scene.openDicePicker('花風・比翼舞：指定下次攻擊骰點數 (1~6):', (i) => {
@@ -55,7 +55,7 @@ export const SWORDSMAN_CARD_DEFS = [
         scope: 'SELF', tags: [],
         canPlay: (hero) => (hero.swordIntent || 0) < 3 ? '劍意不足 3，無法使用 [瞬・連擊]' : null,
         onPlay: (hero, enemy, combatSys, deckSys, log, scene) => {
-            hero.swordIntent = Math.max(0, (hero.swordIntent || 0) - 3);
+            combatSys.consumeSwordIntent(hero, 3);
             log(`🗡️ 效果發動：劍意-3，觸發一次攻擊骰行動！`);
             if (scene) scene.triggerSoloAttack();
         }
