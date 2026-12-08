@@ -584,7 +584,6 @@ export class CombatSystem {
                 const floorHp = Math.floor(target.maxHp * target.hpFloorRatio);
                 newHp = Math.max(newHp, Math.min(hpBefore, floorHp));
             }
-            finalDmg = hpBefore - newHp;
             target.hp = newHp;
             let detailStr = logDetails.length > 0 ? ` (${logDetails.join(', ')})` : '';
             this._hitLog(logCallback, `💥 造成 ${finalDmg} 點傷害${detailStr} (剩餘 ${target.hp}/${target.maxHp} HP)`);
@@ -919,7 +918,7 @@ export class CombatSystem {
 
         // 角色專屬的單場戰鬥狀態由角色自己重置（資料裡有 resetBattleState 才呼叫）
         if (typeof hero.resetBattleState === 'function') hero.resetBattleState();
-        hero.exGauge = 0;   // EX 條為單場戰鬥狀態
+        // EX 充能跨戰鬥保留；使用次數與發動旗標仍按戰鬥重置
         hero.exCardUses = 0;
         hero._exActive = false;
 

@@ -12,7 +12,7 @@ const SCHEMA_VERSION = 3;   // v3：party/team 結構
 const HERO_PERMANENT_FIELDS = [
     'id', 'name', 'atk', 'critBonus', 'maxHp', 'hp', 'maxMana', 'healRatio',
     'speedBonus', 'atkCount', 'armorMax', 'hit', 'startBlock',
-    'firstCardFreeEachBattle', 'activeEffects'
+    'firstCardFreeEachBattle', 'activeEffects', 'exGauge'
 ];
 
 export const SaveSystem = {
