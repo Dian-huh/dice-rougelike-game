@@ -892,6 +892,33 @@ export class CombatSystem {
         });
     }
 
+    // 敵人行動後的持續傷害（流血／劇毒）。致死時走統一死亡結算：
+    // 擊殺者為 null → 懸賞、金幣返還、友軍連動照常觸發，但不給玩家詛咒
+    static tickEnemyDOT(enemy, log) {
+        if (!enemy || enemy.hp <= 0) return;
+        const safeLog = typeof log === 'function' ? log : () => {};
+        // 一階段血量下限（死骸騎士）：與 applyDamageToTarget 同規則
+        const floorHp = (enemy.hpFloorRatio && (enemy.phase || 1) === 1)
+            ? Math.floor(enemy.maxHp * enemy.hpFloorRatio) : 0;
+
+        Object.values(DOT_TYPES).forEach(dot => {
+            if (enemy.hp <= 0) return;
+            const stacks = enemy[dot.stacksField] || 0;
+            if (stacks <= 0) return;
+
+            const dmg = dot.getDamage(enemy);
+            const min = floorHp > 0 ? Math.min(enemy.hp, floorHp) : 0;
+            this.changeHp(enemy, -dmg, 'DOT', { min });
+            enemy[dot.stacksField] -= 1;
+            this._hitLog(safeLog, `${dot.icon} 【${dot.label}】發作，${enemy.name} 受到 ${dmg} 點傷害 (剩餘 ${enemy[dot.stacksField]} 回合)`);
+
+            this.checkPhaseTransition(enemy, safeLog);
+            if (enemy.hp <= 0) {
+                this._handleEnemyDeath(enemy, null, safeLog, this._activeEnemies, { cause: 'DAMAGE' });
+            }
+        });
+    }
+
     static getLowestHpPercentAlly(allies) {
         const alive = (allies || []).filter(e => e.hp > 0);
         if (alive.length === 0) return null;

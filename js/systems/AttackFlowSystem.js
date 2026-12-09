@@ -457,11 +457,13 @@ export const AttackFlowSystem = {
         if (intent && (forced || MoveRunner.isStepwise(intent))) {
             // 注意：此路徑直接走 executeEnemyIntentSteps，繞過 enemy.executeAction（目前沒有敵人覆寫它）
             if (forced && intent.stepwise !== true) intent = { ...intent, stepwise: true };
+            ctx._flow.enemyActor = enemy;   // 逐段招式跑完後（_advanceEnemyRun）要結算 DOT
             ctx._flow.enemyRun = CombatSystem.executeEnemyIntentSteps(
                 enemy, intent, target, (m) => ctx.log(m, 'enemy'), ctx.enemies, true);
             return this._advanceEnemyRun(ctx);
         }
         enemy.executeAction(enemy, intent, target, CombatSystem, (m) => ctx.log(m, 'enemy'), ctx.enemies);
+        CombatSystem.tickEnemyDOT(enemy, (m) => ctx.log(m, 'enemy'));
         CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
         return null;
     },
@@ -474,6 +476,8 @@ export const AttackFlowSystem = {
             return { type: 'WAIT_DELAY', ms: (r.value && r.value.ms) || 0 };
         }
         flow.enemyRun = null;
+        CombatSystem.tickEnemyDOT(flow.enemyActor, (m) => ctx.log(m, 'enemy'));
+        flow.enemyActor = null;
         CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
         return null;
     }
