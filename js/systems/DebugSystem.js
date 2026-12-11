@@ -390,10 +390,20 @@ export const DebugSystem = {
         console.log('可用角色 id：', getAllCharacterIds());
     },
 
-    // 🟢 新增：查詢可用卡片（含起始牌組+獎池，因為 REWARD_CARD_POOL 已涵蓋所有帶 theme 的角色卡）
+    // 🟢 查詢獎池卡與各角色起始牌組
     listCards() {
-        console.table(REWARD_CARD_POOL.map(c => ({
-            id: c.id, name: c.name, theme: c.theme || '(base)', cost: c.cost, implemented: c.implemented !== false
+        const cardsById = new Map();
+        REWARD_CARD_POOL.forEach(card => cardsById.set(card.id, { card, source: 'reward' }));
+        getAllCharacterIds().forEach(characterId => {
+            (getCharacterDeck(characterId) || []).forEach(card => {
+                if (!cardsById.has(card.id)) {
+                    cardsById.set(card.id, { card, source: `starter:${characterId}` });
+                }
+            });
+        });
+        console.table([...cardsById.values()].map(({ card, source }) => ({
+            id: card.id, name: card.name, theme: card.theme || '(base)', cost: card.cost,
+            implemented: card.implemented !== false, source
         })));
     },
 
@@ -499,7 +509,18 @@ export const DebugSystem = {
     // 🟢 新增：獲得指定卡片，用來測試新卡效果
     // opts.count：張數（預設1）
     giveCard(cardId, opts = {}) {
-        const cardDef = REWARD_CARD_POOL.find(c => c.id === cardId);
+        let cardDef = REWARD_CARD_POOL.find(c => c.id === cardId);
+        let starterOwnerId = null;
+        if (!cardDef) {
+            for (const characterId of getAllCharacterIds()) {
+                const starterDef = (getCharacterDeck(characterId) || []).find(c => c.id === cardId);
+                if (starterDef) {
+                    cardDef = starterDef;
+                    starterOwnerId = characterId;
+                    break;
+                }
+            }
+        }
         if (!cardDef) {
             console.error(`⚠️ 找不到卡片 id=${cardId}，可用 DEBUG.listCards() 查詢`);
             return;
@@ -508,7 +529,11 @@ export const DebugSystem = {
         const count = opts.count || 1;
         const battleScene = this._game.scene.getScene('BattleScene');
         const isBattleRunning = battleScene && battleScene.scene.isActive();
-        const ownerId = opts.ownerId || (isBattleRunning ? battleScene.hero.id : (gameState.hero && gameState.hero.id)) || null;
+        const currentParty = isBattleRunning ? battleScene.party : gameState.party;
+        const starterOwnerInParty = starterOwnerId && currentParty.some(member => member.id === starterOwnerId)
+            ? starterOwnerId
+            : null;
+        const ownerId = opts.ownerId || starterOwnerInParty || (isBattleRunning ? battleScene.hero.id : (gameState.hero && gameState.hero.id)) || null;
         const targetDeckSys = isBattleRunning ? battleScene.deckSys : gameState.deckSys;
 
         if (!targetDeckSys) {
@@ -517,7 +542,9 @@ export const DebugSystem = {
         }
 
         for (let i = 0; i < count; i++) {
-            const newCard = DeckSystem.instantiateCardDef(cardDef, ownerId);
+            const newCard = starterOwnerId
+                ? { ...cardDef, ownerId }
+                : DeckSystem.instantiateCardDef(cardDef, ownerId);
             targetDeckSys.originalDeck.push(newCard);
             if (isBattleRunning) {
                 targetDeckSys.hand.push(newCard); // 🟢 戰鬥中直接塞進手牌，立刻可打

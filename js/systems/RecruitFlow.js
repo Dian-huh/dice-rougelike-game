@@ -71,7 +71,7 @@ export const RecruitFlow = {
             const name = scene.add.text(x, Y(y - 140), `${c.data.name}${c.returning ? '（回歸）' : ''}`,
                 { fontSize: px(18), fill: '#ffffff' }).setOrigin(0.5);
             const stats = scene.add.text(x, Y(y - 45),
-                `HP: ${src.maxHp}\n攻擊力: ${src.atk}\n魔力: ${src.maxMana}\n爆擊增益: +${src.critBonus || 0}\n速度加值: +${src.speedBonus || 0}\n攻擊次數: ${src.atkCount || 1}\n命中: ${Math.round((src.hit ?? 1) * 100)}%`
+                `HP: ${src.maxHp}\n攻擊力: ${src.atk}\n魔力: ${src.maxMana}\n爆擊增益: +${src.critBonus || 0}\n速度加值: +${src.speedBonus || 0}\n攻擊次數: ${src.atkCount || 1}\n命中: ${Math.round((src.hit ?? 1) * 100)}%${(src.exMax || 0) > 0 ? `\nEX量條: ${src.exMax}` : ''}`
                 + (c.entry ? `\n📦 保留卡片 ${c.entry.cards.length} 張（HP 回滿）` : ''),
                 { fontSize: px(13), fill: '#aaddff', align: 'center', lineSpacing: S(6) }).setOrigin(0.5);
             const desc = scene.add.text(x, Y(y + 85), c.data.description || '', {

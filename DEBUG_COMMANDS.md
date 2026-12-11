@@ -12,7 +12,7 @@ DEBUG.listEnemies()
 | --- | --- | --- |
 | `DEBUG.listEnemies()` | 列出可用敵人 ID。 | `DEBUG.listEnemies()` |
 | `DEBUG.listCharacters()` | 列出可用角色 ID。 | `DEBUG.listCharacters()` |
-| `DEBUG.listCards()` | 列出卡片 ID、名稱、流派、費用及是否已實作。 | `DEBUG.listCards()` |
+| `DEBUG.listCards()` | 列出獎池及起始牌組卡片 ID、名稱、流派、費用、是否已實作，並附「來源」欄。 | `DEBUG.listCards()` |
 | `DEBUG.state()` | 取得目前的 `gameState` 物件，可繼續查閱其欄位。 | `DEBUG.state().team` |
 | `DEBUG.inspectParty()` | 檢視隊伍、後備成員、隊伍資料，以及牌組中各角色的卡片數量。 | `DEBUG.inspectParty()` |
 
@@ -20,10 +20,10 @@ DEBUG.listEnemies()
 
 | 指令 | 用途 | 範例 |
 | --- | --- | --- |
-| `DEBUG.startTestBattle(opts)` | 直接啟動測試戰鬥。可用 `party` 指定角色 ID 陣列（或用 `characterId` 指定單一角色）、`enemies` 指定敵人 ID 陣列、`scaleTier` 指定敵人強度；亦可調整 `hp`、`maxHp`、`maxMana`、`atk`、`critBonus`、`speedBonus`、`atkCount`、`armorMax`、`hit`、`gold`、`mana`、`deckCapacity` 和 `effects`。 | `DEBUG.startTestBattle({ party: ['hero', 'swordsman'], enemies: ['goblin', 'undead'], scaleTier: 1 })` |
+| `DEBUG.startTestBattle(opts)` | 直接啟動測試戰鬥。可用 `party` 指定角色 ID 陣列（或用 `characterId` 指定單一角色）、`enemies` 指定敵人 ID 陣列、`scaleTier` 指定敵人強度；亦可調整 `hp`、`maxHp`、`maxMana`、`atk`、`critBonus`、`speedBonus`、`atkCount`、`armorMax`、`hit`、`gold`、`mana`、`deckCapacity` 和 `effects`。 | `DEBUG.startTestBattle({ party: ['hero', 'swordsman'], enemies: ['goblin', 'undead'], scaleTier: 1 })`<br>`DEBUG.startTestBattle({ party: ['ranger'], enemies: ['goblin'] })` |
 | `DEBUG.setEx(index, value)` | 直接設定第 `index` 位成員的 EX 值，並夾在 `0` 至該成員的 EX 上限之間；戰鬥畫面會立即刷新。 | `DEBUG.setEx(0, 9999)` |
 | `DEBUG.killMember(index)` | 令隊伍指定索引的成員倒下，用於測試死亡處理；索引預設為 `1`（第二位成員）。 | `DEBUG.killMember(1)` |
-| `DEBUG.giveCard(cardId, opts)` | 將指定卡片加入牌組；戰鬥中會直接放入手牌。`opts.count` 指定張數（預設 `1`），`opts.ownerId` 指定持有角色。 | `DEBUG.giveCard('card_id', { count: 2 })` |
+| `DEBUG.giveCard(cardId, opts)` | 將指定卡片加入牌組；可使用各角色起始牌組的卡片 ID（如 `YX_06`），起始牌組卡預設持有者為所屬角色；戰鬥中會直接放入手牌。`opts.count` 指定張數（預設 `1`），`opts.ownerId` 指定持有角色。 | `DEBUG.giveCard('card_id', { count: 2 })` |
 | `DEBUG.setIntent(enemyIndex, intentId, opts)` | 強制指定戰鬥中敵人的招式；`opts` 可先設定敵人狀態以滿足招式條件。 | `DEBUG.setIntent(0, 'HEAT_WAVE', { ct: 4 })` |
 | `DEBUG.forceStepwise` | 設為 `true` 強制採逐步攻擊流程；設回 `false` 關閉。這是屬性，不是函式。 | `DEBUG.forceStepwise = true` |
 | `DEBUG.setFlag(name, value)` | 切換 `FLAGS` 中的開發用開關，並立即刷新戰鬥畫面（若戰鬥畫面正在顯示）。 | `DEBUG.setFlag('SHOW_QTE_PLACEHOLDER', true)` |
