@@ -49,12 +49,12 @@ export const RANGER_CARD_DEFS = [
         }
     },
     {
-        id: 'YX_03', name: '屬性附魔', cost: 1, desc: '重複 3 次：隨機獲得 1 種屬性箭；箭矢+1，魔力+2',
+        id: 'YX_03', name: '屬性附魔', cost: 1, desc: '重複 2 次：隨機獲得 1 種屬性箭；箭矢+1，魔力+2',
         scope: 'SELF', tags: [],
         onPlay: (hero, enemy, cs, deckSys, log) => {
             if (!onlyRanger(hero, log, '屬性附魔')) return;
             const got = [];
-            for (let i = 0; i < 3; i++) {
+            for (let i = 0; i < 2; i++) {
                 const key = pickRandomElementKey();
                 const n = addElementArrow(hero, key, 1);
                 got.push(`${ELEMENT_ARROWS[key].name}${n > 0 ? '' : '(已滿)'}`);

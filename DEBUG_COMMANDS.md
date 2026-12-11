@@ -49,6 +49,6 @@ DEBUG.listEnemies()
 | `DEBUG.testMoveRunner()` | 執行 MoveRunner 的骨架測試，涵蓋目標解析、條件、效果順序及中止行為。 | `DEBUG.testMoveRunner()` |
 | `DEBUG.listLegacyMoves()` | 列出尚未遷移為 `effects` 或 `run` 寫法的敵人招式。 | `DEBUG.listLegacyMoves()` |
 | `DEBUG.compareMoves(opts)` | 以固定隨機種子執行敵人招式測試，並可存快照或與快照比對。`opts.enemyId` 可限縮敵人；`opts.save` 儲存快照；`opts.against` 指定比對快照。 | `DEBUG.compareMoves({ save: 'baseline' })`<br>`DEBUG.compareMoves({ against: 'baseline', enemyId: 'goblin' })` |
-| `DEBUG.compareBattle(opts)` | 以固定隨機種子執行整場戰鬥對照。`opts.save` 儲存快照；`opts.against` 指定比對快照；`opts.caseId` 限定案例；`opts.multi: true` 加入多人案例。 | `DEBUG.compareBattle({ save: 'baseline', multi: true })`<br>`DEBUG.compareBattle({ against: 'baseline', caseId: 'boss_dragon' })` |
+| `DEBUG.compareBattle(opts)` | 以固定隨機種子執行整場戰鬥對照。`opts.save` 儲存快照；`opts.against` 指定比對快照；`opts.caseId` 限定案例；`opts.multi: true` 加入多人案例；`opts.hit: true` 只執行「命中案例組」（成員命中小於 1，含擲命中的隨機消耗，與一般案例分開，需使用獨立基準，建議 `post_e6_hit`）。案例可使用 `hit`（成員命中，預設 `1`）與 `dodgeCount`（開局閃避次數）。 | `DEBUG.compareBattle({ save: 'baseline', multi: true })`<br>`DEBUG.compareBattle({ against: 'baseline', caseId: 'boss_dragon' })`<br>`DEBUG.compareBattle({ save: 'post_e6_hit', hit: true })` |
 
 `compareMoves` 與 `compareBattle` 的快照存在瀏覽器 `localStorage`，不同快照名稱互不覆蓋。這些對照測試可能執行大量案例，請預留執行時間。

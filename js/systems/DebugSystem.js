@@ -227,19 +227,42 @@ const BATTLE_CASES = [
     { id: 'boundary_four',     party: ['swordsman'], enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
     { id: 'deadcity',          party: ['hero'],      enemies: ['undead', 'skeleton', 'ghost_small'] },
     { id: 'boss_dragon',       party: ['hero'],      enemies: ['black_dragon'] },
-    { id: 'boss_knight',       party: ['swordsman'], enemies: ['corpse_knight'] }
+    { id: 'boss_knight',       party: ['swordsman'], enemies: ['corpse_knight'] },
+    { id: 'ranger_forest',        party: ['ranger'], enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'ranger_bandit',        party: ['ranger'], enemies: ['bandit', 'wanted_criminal'] },
+    { id: 'ranger_boss_boundary', party: ['ranger'], enemies: ['boundary_guardian'] },
+    { id: 'ranger_boss_dragon',   party: ['ranger'], enemies: ['black_dragon'] },
+    // 打到才給效果：成員開局帶大量閃避，敵人的附帶效果（流血、暈眩、破防…）不應生效
+    { id: 'gate_forest',          party: ['hero'], dodgeCount: 80, enemies: ['goblin_scout', 'goblin_berserker'] },
+    { id: 'gate_boundary_four',   party: ['hero'], dodgeCount: 80, enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'gate_boundary_boss',   party: ['hero'], dodgeCount: 80, enemies: ['boundary_guardian'] },
+    { id: 'gate_deadcity',        party: ['hero'], dodgeCount: 80, enemies: ['undead', 'corpse_knight'] },
 ];
 
 // 多人案例：只能拿 S5 之後的版本當基準（舊流程不支援多人）
 const BATTLE_CASES_MULTI = [
     { id: 'multi_forest',   party: ['hero', 'swordsman'], enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
     { id: 'multi_boundary', party: ['hero', 'swordsman'], enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
-    { id: 'multi_boss',     party: ['hero', 'swordsman'], enemies: ['corpse_knight'] }
+    { id: 'multi_boss',     party: ['hero', 'swordsman'], enemies: ['corpse_knight'] },
+    { id: 'multi3_forest',         party: ['hero', 'ranger', 'swordsman'], enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'multi_ranger_boss',     party: ['ranger', 'swordsman'], enemies: ['corpse_knight'] },
+    { id: 'multi_ranger_boundary', party: ['hero', 'ranger'], enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+];
+
+const BATTLE_CASES_HIT = [
+    { id: 'hit_ranger_forest',    party: ['ranger'], hit: 0.7,  enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'hit_ranger_dragon',    party: ['ranger'], hit: 0.7,  enemies: ['black_dragon'] },
+    { id: 'hit_ranger_boundary',  party: ['ranger'], hit: 0.5,  enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'hit_swordsman_forest', party: ['swordsman'], hit: 0.25, enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'hit_multi3',           party: ['hero', 'ranger', 'swordsman'], hit: 0.6, enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] }
 ];
 
 function snapBattleEntity(e) {
     const o = snapEntity(e);
-    ['swordIntent', 'stance', 'insightStacks'].forEach(k => { if (e[k] !== undefined) o[k] = e[k]; });
+    ['swordIntent', 'stance', 'insightStacks', 'arrows', 'elementArrows', 'thunderSpearMark'].forEach(k => {
+        if (e[k] === undefined) return;
+        o[k] = (typeof e[k] === 'object') ? JSON.parse(JSON.stringify(e[k])) : e[k];
+    });
     return o;
 }
 
@@ -259,7 +282,8 @@ function runBattleCase(c) {
                 const d = getCharacterData(id);
                 const m = JSON.parse(JSON.stringify(d));
                 gameState._restoreFunctionFields(m, d);
-                Object.assign(m, { hp: 300, maxHp: 300, atk: 8, speedBonus: 100, hit: 1, gold: 100 });
+                Object.assign(m, { hp: 300, maxHp: 300, atk: 8, speedBonus: 100, hit: c.hit ?? 1, gold: 100 });
+                if (c.dodgeCount) m.dodgeCount = c.dodgeCount;   // 案例可指定開局閃避次數（驗證「打到才給效果」）
                 return m;
             });
             const team = createTeam({ gold: 100 });
@@ -645,7 +669,7 @@ export const DebugSystem = {
     },
 
     compareBattle(opts = {}) {
-        const cases = [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])]
+        const cases = (opts.hit ? BATTLE_CASES_HIT : [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])])
             .filter(c => !opts.caseId || c.id === opts.caseId);
         if (cases.length === 0) { console.error(`⚠️ 找不到案例 ${opts.caseId}`); return { ok: false }; }
 
