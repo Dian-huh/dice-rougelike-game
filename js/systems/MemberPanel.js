@@ -5,6 +5,7 @@ import { CombatSystem } from './CombatSystem.js';
 import { BattleFlowSystem } from './BattleFlowSystem.js';
 import { FLAGS } from '../config/flags.js';
 import { StatusStrip } from './StatusStrip.js';
+import { HoverTip } from './HoverTip.js';
 
 const REF_W = 815, REF_MAIN_H = 250;   // 設計稿（不含下方圖標區）的尺寸
 
@@ -144,14 +145,24 @@ export const MemberPanel = {
         }
 
         // 技能鈕（頭像下方）＝現有主動技能；倒下或戰鬥結束後不顯示
+        // 按鈕顯示技能名稱（由角色的 getActiveSkillInfo() 提供，沒有就退回「技能」）；冷卻中多一行「冷卻 N」
         if (!dead && !opts.battleOver) {
             const canUse = BattleFlowSystem.canUseActiveSkill(member).canUse;
+            const info = (typeof member.getActiveSkillInfo === 'function')
+                ? member.getActiveSkillInfo() : { name: '技能', desc: '' };
+            const cd = member.cdActiveSkill || 0;
             const sw = pw, sh = ry(76), sy = ry(172);
             const sb = scene.add.rectangle(0, sy, sw, sh, canUse ? 0x1f5fd0 : 0x2a2f3a).setOrigin(0, 0).setStrokeStyle(2, 0x000000);
             sb.setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (opts.onSkill) opts.onSkill(); });
             hoverObjs.push(sb);
-            const label = member.cdActiveSkill > 0 ? `冷卻 ${member.cdActiveSkill}` : '技能';
-            c.add([sb, txt(sw / 2, sy + sh / 2, label, font.skill, canUse ? '#ffffff' : '#888888').setOrigin(0.5)]);
+            // 名稱太長時縮小字級，確保放得進按鈕寬度
+            const nameSize = Math.max(11, Math.min(cd > 0 ? font.skill - 3 : font.skill, Math.floor((sw - 8) / Math.max(1, info.name.length))));
+            const label = cd > 0 ? `${info.name}\n冷卻 ${cd}` : info.name;
+            c.add([sb, txt(sw / 2, sy + sh / 2, label, nameSize, canUse ? '#ffffff' : '#888888', { align: 'center', lineSpacing: 0 }).setOrigin(0.5)]);
+            // 桌機 hover：提示框顯示在面板右側
+            HoverTip.attach(scene, sb,
+                () => `【${info.name}】${cd > 0 ? `（冷卻 ${cd}）` : ''}\n${info.desc || ''}`,
+                () => ({ x: x + w + 12, y: y + sy }));
         }
 
         // 面板下緣：狀態效果圖標列

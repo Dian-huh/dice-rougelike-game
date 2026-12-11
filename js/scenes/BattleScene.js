@@ -338,7 +338,11 @@ export class BattleScene extends Phaser.Scene {
         const exLine = (m.exSkill && m.exMax > 0)
             ? `\n\n【EX技能】${m.exSkill.name}（${Math.floor(m.exGauge || 0)}/${m.exMax}）\n${m.exSkill.desc || ''}`
             : '';
-        const body = `【數值】\n${stats.join('　')}${exLine}\n\n【狀態】\n` +
+        const sk = (typeof m.getActiveSkillInfo === 'function') ? m.getActiveSkillInfo() : null;
+        const skillLine = sk
+            ? `\n\n【主動技能】${sk.name}${(m.cdActiveSkill || 0) > 0 ? `（冷卻 ${m.cdActiveSkill}）` : ''}\n${sk.desc || ''}`
+            : '';
+        const body = `【數值】\n${stats.join('　')}${skillLine}${exLine}\n\n【狀態】\n` +
             (lines.length > 0 ? lines.join('\n') : '目前沒有任何狀態效果。');
 
         const container = this.add.container(0, 0).setDepth(1800);

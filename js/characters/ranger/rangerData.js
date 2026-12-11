@@ -71,6 +71,12 @@ export const RANGER_DATA = {
         return ((this.arrows || 0) <= 0 || (this.cdActiveSkill || 0) > 0) ? 'RESUPPLY' : 'SHOOT';
     },
 
+    getActiveSkillInfo() {
+        return this.getActiveSkillMode() === 'RESUPPLY'
+            ? { name: '補充箭矢', desc: '閃避+2，下回合開始時箭矢+3 (超過上限捨棄)。冷卻 1 回合' }
+            : { name: '射擊', desc: '箭矢-1，對單一敵人造成攻擊力傷害 (遠程)。射擊不進入冷卻，同回合可連續射擊直到箭矢用完' };
+    },
+
     // BattleScene.useMemberSkill 用：回傳 'SINGLE_ENEMY' 代表使用前要先選敵人
     getActiveSkillScope() {
         return this.getActiveSkillMode() === 'SHOOT' ? 'SINGLE_ENEMY' : null;
@@ -216,7 +222,7 @@ export const RANGER_DATA = {
 
     exSkill: {
         name: '萬象箭雨',   // 暫名
-        desc: '造成 X 次全體爆擊傷害，並消耗全部箭矢與屬性箭；每次都對每個敵人給予所有已有屬性箭的效果 (X＝屬性箭總層數＋箭矢數，X 為 0 時無法使用)',
+        desc: '造成 X 次全體爆擊傷害，並消耗全部箭矢與屬性箭；\n每次都對每個敵人給予所有已有屬性箭的效果 (X＝屬性箭總層數＋箭矢數，X 為 0 時無法使用)',
         scope: 'ALL_ENEMIES',
         canUse: (hero) => (exX(hero) <= 0 ? '沒有箭矢與屬性箭，無法使用 EX 技能' : null),
         execute: (hero, enemy, cs, log, flowCtx, enemies) => {

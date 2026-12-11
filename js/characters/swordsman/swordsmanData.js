@@ -111,6 +111,12 @@ export const SWORDSMAN_DATA = {
         return tags;
     },
 
+    getActiveSkillInfo() {
+        return this.stance === 'DRAWN'
+            ? { name: '收刀', desc: '切換為收刀狀態，獲得慧眼。冷卻 1 回合' }
+            : { name: '拔刀', desc: '切換為拔刀狀態，劍意+3。冷卻 1 回合' };
+    },
+
     // 狀態列／狀態詳情用：角色專屬狀態項目 [{ icon, name, detail, count? }]
     getStatusItems() {
         const list = [];

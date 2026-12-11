@@ -21,6 +21,11 @@ export const HERO_DATA = {
         return this.stigma > 0 ? [`聖痕 ${this.stigma}`] : [];
     },
 
+    // 主動技能的名稱與說明（按鈕、hover 提示、狀態詳情共用）
+    getActiveSkillInfo() {
+        return { name: '指定骰點', desc: '指定下一次攻擊骰的點數 (1~6)。冷卻 3 回合' };
+    },
+
     // 被動：每累計獲得 5 層聖痕 EX +2（累計獲得層數，聖痕被歸零也不影響；由 CombatSystem.addStigma 呼叫）
     onStigmaGained(n) {
         const after = Math.floor((this.stigmaGained || 0) / 5);
