@@ -1,6 +1,7 @@
 import { EffectEngine } from '../systems/EffectEngine.js';
 import { HERO_CARD_DEFS } from '../characters/hero/heroCards.js';
 import { SWORDSMAN_CARD_DEFS } from '../characters/swordsman/swordsmanCards.js';
+import { RANGER_CARD_DEFS } from '../characters/ranger/rangerCards.js';
 import { DeckSystem } from '../systems/DeckSystem.js';
 import { UIInteractionSystem } from '../systems/UIInteractionSystem.js';
 // js/data/rewardPoolData.js
@@ -846,7 +847,8 @@ const BASE_REWARD_CARDS = [
 export const REWARD_CARD_POOL = [
     ...BASE_REWARD_CARDS,
     ...HERO_CARD_DEFS.filter(c => c.theme),
-    ...SWORDSMAN_CARD_DEFS.filter(c => c.theme)
+    ...SWORDSMAN_CARD_DEFS.filter(c => c.theme),
+    ...RANGER_CARD_DEFS.filter(c => c.theme)   // 目前只有全神貫注
 ];
 
 // 供未來選池 UI 使用的主題顯示名稱對照表

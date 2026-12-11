@@ -30,6 +30,10 @@ export const STARTER_CARD_ID_MIGRATIONS = {
         '4' : 'KG_04',
         '5' : 'KG_05',
         '6' : 'KG_06',
+    },
+
+    ranger: {
+        // 'old_id': 'new_id',
     }
     // mage: {
     //     'old_id': 'new_id',
