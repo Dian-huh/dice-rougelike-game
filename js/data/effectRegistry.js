@@ -170,6 +170,20 @@ export const EFFECT_REGISTRY = {
         }
     },
 
+    // 🟢 E4：精靈遊俠「補充箭矢」——下回合開始時箭矢 +3（超過上限捨棄）
+    ranger_arrow_resupply: {
+        category: 'CARD_EFFECT',
+        displayName: '補充箭矢',
+        getStatusText: (entry) => `補充箭矢 (下回合開始時箭矢 +${3 * entry.stacks})`,
+        onTurnStart: (hero, entry, ctx) => {
+            const max = hero.arrowMax ?? 5;
+            const before = hero.arrows || 0;
+            hero.arrows = Math.min(max, before + 3 * entry.stacks);
+            hero.activeEffects = hero.activeEffects.filter(e => e !== entry);
+            ctx.log(`🏹 [補充箭矢] 箭矢 ${before} → ${hero.arrows}`, 'system');
+        }
+    },
+
     stance_stack: {
         category: 'CARD_EFFECT',
         displayName: '蓄勢',

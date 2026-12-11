@@ -345,6 +345,7 @@ export const FOREST_ENEMIES = {
                     run: function* (c) {
                         c.log(`🗡️ ${c.attacker.name} 發動【小刀投擲】！`);
                         const baseAtk = c.cs.getEffectiveEnemyAtk(c.attacker);
+                        let landed = false;
                         for (let i = 0; i < 2; i++) {
                             if (i > 0) yield* c.step();
                             if (c.target.hp <= 0) break;
@@ -354,9 +355,10 @@ export const FOREST_ENEMIES = {
                                 dmg += (c.attacker.critBonus || 2) + EffectEngine.getLiveStatBonus(c.attacker, 'crit');
                                 c.log(`💥 第 ${i + 1} 刀暴擊！`);
                             }
-                            c.cs.applyDamageToTarget(c.target, dmg, c.log, c.enemies, c.attacker, { crit: isCrit });
+                            const res = c.cs.applyDamageToTarget(c.target, dmg, c.log, c.enemies, c.attacker, { crit: isCrit });
+                            if (c.cs.didHit(res)) landed = true;
                         }
-                        if (c.target.hp > 0) {
+                        if (landed && c.target.hp > 0) {
                             if (Math.random() < 0.5) {
                                 c.target.bleedStacks = (c.target.bleedStacks || 0) + 3;
                                 c.log(`🩸 飛刀造成嚴重割傷，${c.target.name} 附加 3 層【流血】！`);

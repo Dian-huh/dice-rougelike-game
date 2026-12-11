@@ -77,23 +77,27 @@ const BG = {
     }),
     thunderSpear: () => ({
         id: 'THUNDER_SPEAR', type: 'SPECIAL', consumeCt: 1, consumeCtTiming: 'before', bossHeal: true, icon: '⚔️',
+        lockTarget: false,
         desc: '⚡ 天雷槍 (消耗1CT，執行X+1次，對隨機敵單體造成2點傷害+1層電擊+1層雷槍印記)',
         run: function* (c) {
             const x = c.attacker.ct || 0;
             const times = x + 1;
             c.log(`⚡ ${c.attacker.name} 發動【天雷槍】(自身CT=${x})，執行 ${times} 次！`);
+            const struck = new Set();
             for (let i = 0; i < times; i++) {
                 if (i > 0) yield* c.step();
                 const target = c.cs.pickEnemyTarget();
                 if (!target) break;
-                const hpBefore = target.hp;
-                c.cs.applyDamageToTarget(target, 2, c.log, c.enemies, c.attacker);
-                if (target.hp < hpBefore || target.hp > 0) {
+                const res = c.cs.applyDamageToTarget(target, 2, c.log, c.enemies, c.attacker);
+                if (!c.cs.didHit(res)) continue;   // 被閃避：沒有電擊與雷槍印記
+                struck.add(target);
+                if (target.hp > 0) {
                     EffectEngine.addStacks(target, 'debuff_shock', 1);
                     target.thunderSpearMark = (target.thunderSpearMark || 0) + 1;
                     c.log(`⚡ ${target.name} 受到傷害，獲得 1 層【電擊】與 1 層【雷槍印記】(現有${target.thunderSpearMark}層)！`);
                 }
             }
+            c.healTargets = [...struck];   // Boss 回血依「實際打到的目標」的流血＋電擊層數總和
         }
     })
 };
@@ -324,14 +328,19 @@ export const BOUNDARY_ENEMIES = {
                         c.attacker.ct = Math.min(c.attacker.maxCt, (c.attacker.ct || 0) + 2);
                         c.log(`⚡ ${c.attacker.name} CT +2 (現為 ${c.attacker.ct}/${c.attacker.maxCt})！`);
                         const targets = [...c.cs.getAliveParty(), ...(c.enemies || [])].filter(t => t && t.hp > 0 && t.thunderSpearMark);
+                        const struck = [];
                         targets.forEach(t => {
-                            c.cs.applyDamageToTarget(t, 5, c.log, c.enemies, c.attacker);
-                            if (t.hp > 0) {
-                                EffectEngine.addStacks(t, 'debuff_shock', 2);
-                                c.log(`⚡ ${t.name} 的雷槍印記引爆，受到 5 點傷害並附加 2 層【電擊】！`);
+                            const res = c.cs.applyDamageToTarget(t, 5, c.log, c.enemies, c.attacker);
+                            if (c.cs.didHit(res)) {
+                                struck.push(t);
+                                if (t.hp > 0) {
+                                    EffectEngine.addStacks(t, 'debuff_shock', 2);
+                                    c.log(`⚡ ${t.name} 的雷槍印記引爆，受到 5 點傷害並附加 2 層【電擊】！`);
+                                }
                             }
                             t.thunderSpearMark = 0;
                         });
+                        c.healTargets = struck;
                         c.attacker.nextDamageBonus = (c.attacker.nextDamageBonus || 0) + 4;
                         c.log(`⚡ ${c.attacker.name} 下次造成的傷害 +4！`);
                     }

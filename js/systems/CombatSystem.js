@@ -460,7 +460,7 @@ export class CombatSystem {
             }
             // 🟢 新增：讓「戰鬥內限時」的閃避連動效果（寂寞無為）跟角色固有被動分開掛勾
             EffectEngine.runHook('onDodgeSuccess', target, { enemies, log: logCallback, combatSys: this });
-            return;
+            return { avoided: true };
         }
 
         // 🟢 靈體化免疫（閃避之後、先發制人之前；免疫時不觸發受擊、不加OD）
@@ -473,7 +473,7 @@ export class CombatSystem {
             if (!isExempt && Math.random() < immuneChance) {
                 this._hitLog(logCallback, `👻 ${target.name} 【靈體化】生效，免疫本次 ${rawDmg} 點傷害！`);
                 this.emitHit({ type: 'IMMUNE', target, amount: rawDmg });
-                return;
+                return { avoided: true };
             }
         }
 
@@ -511,6 +511,10 @@ export class CombatSystem {
             finalDmg += 2;
             logDetails.push(`玩家破防+2`);
         }
+        else if (this.isAssaulted(target)) {
+           finalDmg += 2;
+           logDetails.push(`強襲+2`);
+       }
 
         // 黑龍常駐被動: 龍王的傲氣（防禦面：自身血量每有10%，自身獲得5%減傷）
         if (target.dragonPride && target.hp > 0 && target.maxHp > 0) {
@@ -830,18 +834,20 @@ export class CombatSystem {
     }
 
     
-    static applyBossHealOnSpecial(attacker, target, logCallback) {
-        if (!attacker.healOnSpecialUse || !target) return;
-        const bleedLayers = target.bleedStacks || 0;
-        const shockEntry = EffectEngine.getEntry(target, 'debuff_shock');
-        const shockLayers = shockEntry ? shockEntry.stacks : 0;
-        const healAmount = (bleedLayers + shockLayers)*4;
+    static applyBossHealOnSpecial(attacker, targets, logCallback) {
+        if (!attacker.healOnSpecialUse || !targets) return;
+        const list = [...new Set(Array.isArray(targets) ? targets : [targets])].filter(Boolean);
+        const layers = list.reduce((sum, t) => {
+            const shock = EffectEngine.getEntry(t, 'debuff_shock');
+            return sum + (t.bleedStacks || 0) + (shock ? shock.stacks : 0);
+        }, 0);
+        const healAmount = layers * 4;
         if (healAmount <= 0) return;
         this.changeHp(attacker, healAmount, 'HEAL');
         logCallback(`🩸⚡ ${attacker.name} 汲取流血與電擊之力，回復 ${healAmount} 點HP！`);
     }
 
-        // 🟢 意圖預告用：把 desc 內「N 點(真實/普攻)傷害」的數字換算成套用 dmgMul 後的實際數字
+    // 🟢 意圖預告用：把 desc 內「N 點(真實/普攻)傷害」的數字換算成套用 dmgMul 後的實際數字
     // 只改顯示，不動 intent 本身；沒有 dmgMul 時原樣回傳。
     // 多段攻擊(「3 次 1 點傷害」)換算的是每一擊的數字，與實際結算方式一致
     static getIntentDisplayDesc(enemy) {
@@ -942,6 +948,7 @@ export class CombatSystem {
         hero.armorHits = 0;
         hero.isVulnerable = false;
         hero.bleedStacks = 0;
+        hero.thunderSpearMark = 0;   // 雷槍印記是單場狀態，不帶進下一場
 
         // 角色專屬的單場戰鬥狀態由角色自己重置（資料裡有 resetBattleState 才呼叫）
         if (typeof hero.resetBattleState === 'function') hero.resetBattleState();
@@ -1025,6 +1032,20 @@ export class CombatSystem {
     // 🟢 E0：全體技能用。回傳所有存活敵人；飛翔命中由傷害流程判定
     static getHittableEnemies(enemies) {
         return (enemies || []).filter(e => e.hp > 0);
+    }
+
+    // 🟢 招式「有沒有打到」：被閃避／免疫（avoided）或 miss 都算沒打到；格擋吸收到 0 仍算打到
+    static didHit(res) { return !(res && (res.avoided || res.missed)); }
+
+    // 🟢 E4：強襲＝視為破防（受到傷害 +2），與 isBreak／isVulnerable 不重複疊加
+    static isAssaulted(target) {
+        const e = EffectEngine.getEntry(target, 'debuff_assault');
+        return !!e && e.stacks > 0;
+    }
+
+    // 「破防類」判定（含強襲）：穿陽箭等卡片用
+    static isBreakLike(target) {
+        return !!(target.isBreak || target.isVulnerable || this.isAssaulted(target));
     }
 
     static getEffectiveEnemyAtk(enemy) {

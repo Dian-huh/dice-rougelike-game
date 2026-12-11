@@ -12,7 +12,8 @@
 // Step 2 才會往這裡填 damage / status / heal ...
 export const STEPWISE_DELAY_MS = 300;
 export const MOVE_HANDLERS = {};
-
+// 🟢 「打到才給」：這些對我方的效果，只給預判會被主要傷害打中的成員
+const GATED_EFFECTS = new Set(['status', 'effect', 'breakArmor']);
 export class MoveRunner {
     // 函式型欄位：在「執行當下」才計算
     static resolve(v, ctx) {
@@ -35,6 +36,29 @@ export class MoveRunner {
             return to === 'hero';
         });
         return effectHit || typeof intent.run === 'function';
+    }
+
+    // 預判本招式的「主要傷害」會不會打中各個我方成員（只看閃避；多段：段數 > 閃避次數 才算打中）
+    // 帶 [effect]When 條件的傷害不算主要傷害；真實傷害必中。回傳 Map<成員, 是否打中>
+    static buildHitPlan(intent, ctx) {
+        const plan = new Map();
+        const cs = ctx.cs;
+        const trueDmg = !!(intent.trueDamage || intent.unblockable);
+        const hitsOn = new Map();
+        (intent.effects || []).forEach(name => {
+            if (name !== 'attack' && name !== 'damage') return;
+            if (typeof intent[`${name}When`] === 'function') return;
+            const h = MOVE_HANDLERS[name];
+            const to = intent[`${name}To`] || intent.to || (h && h.defaultTo) || 'hero';
+            if (to !== 'hero' && to !== 'party') return;
+            const hits = this.resolve(intent.hits, ctx) || 1;
+            const per = name === 'attack' ? hits : hits * (Array.isArray(intent.damage) ? intent.damage.length : 1);
+            this.resolveTargets(to, ctx).forEach(t => {
+                if (cs.isPartyMember(t)) hitsOn.set(t, (hitsOn.get(t) || 0) + per);
+            });
+        });
+        hitsOn.forEach((n, t) => plan.set(t, trueDmg || n > (t.dodgeCount || 0)));
+        return plan;
     }
 
     // to：'hero'(預設) / 'self' / 'allies'(含自己) / 'otherAllies' / 'randomAlly'(其他友軍) / 'lowestAlly'/ 'party'
@@ -89,6 +113,7 @@ export class MoveRunner {
         if (intent.capture) {
             Object.keys(intent.capture).forEach(k => { ctx[k] = this.resolve(intent.capture[k], ctx); });
         }
+        ctx.hitPlan = this.buildHitPlan(intent, ctx);
 
         // 開場文字（舊分支多半以「發動【招式名】」開頭）
         if (intent.openMsg) {
@@ -126,6 +151,12 @@ export class MoveRunner {
 
             ctx.to = to;
             ctx.targets = this.resolveTargets(to, ctx);
+            // 打到才給：被預判閃避的成員不給附帶效果；全員都被擋掉就整個效果（含戰報）略過
+           if (ctx.hitPlan.size > 0 && GATED_EFFECTS.has(name)) {
+               const kept = ctx.targets.filter(t => ctx.hitPlan.get(t) !== false);
+               if (ctx.targets.length > 0 && kept.length === 0) continue;
+               ctx.targets = kept;
+           }
             const r = handler(ctx, intent);
             if (r && typeof r.next === 'function') yield* r;
         }
@@ -139,6 +170,11 @@ export class MoveRunner {
         if (timing === 'after') consume();
 
         // 取代舊分支各自呼叫的 applyBossHealOnSpecial，招式宣告 bossHeal: true 即可
-        if (intent.bossHeal) cs.applyBossHealOnSpecial(attacker, target, safeLog);
+        if (intent.bossHeal) {
+           // 回血依「實際打到的目標」：run 招式自行填 ctx.healTargets；全體招式取預判打中的成員
+           let basis = ctx.healTargets;
+           if (!basis && intent.scope === 'ALL') basis = cs.getAliveParty().filter(m => ctx.hitPlan.get(m) !== false);
+           cs.applyBossHealOnSpecial(attacker, basis || target, safeLog);
+       }
     }
 }

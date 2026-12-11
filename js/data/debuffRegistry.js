@@ -159,6 +159,18 @@ export const DEBUFF_REGISTRY = {
             }
         }
     },
+    debuff_assault: {
+        category: 'DEBUFF',
+        displayName: '強襲',
+        getStatusText: (entry) => `強襲 (剩餘 ${entry.stacks} 回合，視為破防，受到的傷害 +2)`,
+        onTurnStart: (entity, entry, ctx) => {
+            entry.stacks -= 1;
+            if (entry.stacks <= 0) {
+                entity.activeEffects = entity.activeEffects.filter(e => e !== entry);
+                ctx.log(`🎯 [強襲] 效果已結束`, 'system');
+            }
+        }
+    },
 
     // [控制] ---------------------------------------------
     debuff_pressure: {

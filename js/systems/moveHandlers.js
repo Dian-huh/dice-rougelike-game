@@ -89,6 +89,7 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
     const hitCount = R(intent.hits, ctx) || 1;
     // 目標由 attackTo 決定（預設 'hero'＝單一鎖定目標；全體招式寫 attackTo: 'party'）
     const targets = (ctx.targets && ctx.targets.length) ? ctx.targets : [target];
+    const landed = new Set();   // 有打到的目標：附帶效果只給這些人
 
     for (let i = 0; i < hitCount; i++) {
         if (targets.every(t => t.hp <= 0)) break;
@@ -112,17 +113,19 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
                 const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1));
                 cs.changeHp(t, -trueDmg, 'TRUE', { hold: undefined, crit: !!isCrit });
                 log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！`);
+                landed.add(t);
             } else {
-                cs.applyDamageToTarget(t, baseDmg, log, enemies, attacker, { crit: !!isCrit });
+                const res = cs.applyDamageToTarget(t, baseDmg, log, enemies, attacker, { crit: !!isCrit });
+                if (cs.didHit(res)) landed.add(t);
             }
         }
     }
 
-    if (attacker.stealOnAttackChance && Math.random() < attacker.stealOnAttackChance) {
+    if (attacker.stealOnAttackChance && landed.size > 0 && Math.random() < attacker.stealOnAttackChance) {
         cs.stealGold(attacker, target, attacker.stealOnAttackAmount || 0, log);
     }
 
-    if (intent.statusEffect) targets.forEach(t => applyStatusEntry(ctx, t, intent.statusEffect));
+    if (intent.statusEffect) targets.forEach(t => { if (landed.has(t)) applyStatusEntry(ctx, t, intent.statusEffect); });
     if (intent.id === 'DIVE') attacker.isFlying = false;
 };
 

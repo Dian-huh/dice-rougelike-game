@@ -199,8 +199,8 @@ export const BANDIT_ENEMIES = {
                     { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, icon: '⚔️', desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
                         run: (c) => {
                           c.log(`🔥 ${c.attacker.name} 發動【噴流熾炎】！`);
-                          c.cs.applyDamageToTarget(c.target, c.cs.getEffectiveEnemyAtk(c.attacker), c.log, c.enemies, c.attacker);
-                          if (c.target.hp > 0) {
+                          const res = c.cs.applyDamageToTarget(c.target, c.cs.getEffectiveEnemyAtk(c.attacker), c.log, c.enemies, c.attacker);
+                          if (c.cs.didHit(res) && c.target.hp > 0) {
                               const burn = EffectEngine.addStacks(c.target, 'debuff_burn', 2);
                               c.log(`🔥 ${c.target.name} 的【灼燒】增加 2 層 (現為 ${burn.stacks} 層)，餘焰爆發！`);
                               c.cs.applyDamageToTarget(c.target, burn.stacks, c.log, c.enemies, c.attacker);

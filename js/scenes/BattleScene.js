@@ -292,6 +292,7 @@ export class BattleScene extends Phaser.Scene {
 
         if (h.poisonTurns > 0) add('🤢', '劇毒', `剩餘 ${h.poisonTurns} 次，每次行動受 3 點傷害`, h.poisonTurns);
         if (h.bleedStacks > 0) add('🩸', '流血', `${h.bleedStacks} 層，每次行動受 ${h.bleedStacks} 點傷害，之後 -1 層`, h.bleedStacks);
+        if (h.thunderSpearMark > 0) add('📌', '雷槍印記', `${h.thunderSpearMark} 層，被【回收雷槍】命中時受到 5 點傷害並附加 2 層電擊`, h.thunderSpearMark);
         if (h.isPressured) add('😱', '威壓', '下次攻擊骰鎖定為 1，本回合無法使用主動技能');
         if (h.isVulnerable) add('⚠️', '破防', '受到的傷害 +2');
         if (h.stigma > 0) add('🔱', '聖痕', `敵方身上 ${h.stigma} 層（聖痕卡片與技能3依層數強化）`, h.stigma);
@@ -1056,10 +1057,28 @@ export class BattleScene extends Phaser.Scene {
 
         // 第二步：角色有自訂的 useActiveSkill 就直接呼叫
         if (typeof member.useActiveSkill === 'function') {
-            member.useActiveSkill(CombatSystem, say);
-            CombatSystem.tickActionDOT(member, say);
-            this.updateUI();
-            this.checkBattleEnd();
+            const run = (target) => {
+                member.useActiveSkill(CombatSystem, say, { target, enemies: this.enemies, scene: this });
+                CombatSystem.tickActionDOT(member, say);
+                this.updateUI();
+                this.checkBattleEnd();
+            };
+            // 技能需要指定敵人（遊俠射擊）：沿用出牌的目標選擇規則
+            const scope = typeof member.getActiveSkillScope === 'function' ? member.getActiveSkillScope() : null;
+            if (scope === 'SINGLE_ENEMY') {
+                const { needsTarget, aliveEnemies } = CardPlaySystem.analyzeCardScope({ scope }, this.enemies, this.party);
+                if (needsTarget) {
+                    const session = UIInteractionSystem.createTargetPickerSession(
+                        this, this.enemies, aliveEnemies,
+                        (target) => { this.uiTargetPickerSession = null; run(target); });
+                    this.uiTargetPickerSession = session;
+                    session.show();
+                    return;
+                }
+                run(aliveEnemies[0] || null);
+                return;
+            }
+            run(null);
             return;
         }
 
