@@ -32,4 +32,6 @@ export const BASE_CHARACTER_FIELDS = {
     hit: 1,
     battleHitBonus: 0,
     stigmaGained: 0,
+    ap: 3,         // QTE 反應行動點：每場戰鬥開始補滿，不存檔
+    apMax: 3,
 };

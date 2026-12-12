@@ -14,6 +14,7 @@ export class CombatSystem {
         this._actingMember = null;
         this._activeTeam = null;
         this._memberDeathHandler = null;
+        this._enemyActionCtx = null;
     }
 
     static setActiveTeam(team) { this._activeTeam = team || null; }
@@ -236,7 +237,7 @@ export class CombatSystem {
         // 哥布林狂戰士：每次造成傷害時35%機率使目標破防
         if (attacker && attacker.hitBreakArmorChance && target.hp > 0 && Math.random() < attacker.hitBreakArmorChance) {
             target.armorHits = target.armorMax || 0;
-            target.isVulnerable = true;
+            this.markVulnerable(target);
             safeLog(`💢 ${attacker.name} 的【破防衝擊】發動！${target.name} 的護甲崩潰，進入【破防】狀態！`);
         }
         // 哥布林斥侯：攻擊有流血或劇毒的目標時，50%機率給予目標2T冰結
@@ -270,7 +271,7 @@ export class CombatSystem {
             safeLog(`💥 ${fused.name} 出場，對全體造成破防並給予爆擊傷害！`);
             this.getAliveParty().forEach(hero => {
                 hero.armorHits = hero.armorMax || 0;
-                hero.isVulnerable = true;
+                this.markVulnerable(target);
                 safeLog(`⚠️ ${hero.name} 受到猛烈衝擊，護甲歸零並進入【破防】狀態！`);
                 this.applyDamageToTarget(hero, dmg, safeLog, enemies, fused, { crit: true });
             });
@@ -279,9 +280,69 @@ export class CombatSystem {
         return null;
     }
 
-    // 🟢 E2：敵方進入 Break，我方全體 EX +3（每隻進入 Break 的敵人各算一次，含兄弟同心連帶）
     static _onEnemyBreak() {
         this.getParty().forEach(m => ExSystem.gain(m, 3));
+        // QTE：打進 Break 的行動者 AP +1（只認玩家方正在行動的成員，敵方行動中的連鎖不算）
+        const actor = this._actingMember;
+        if (actor && this.isPartyMember(actor)) this.gainAp(actor, 1);
+    }
+
+    // ===== QTE：AP（反應行動點）=====
+    static gainAp(member, n = 1) {
+        if (!member || typeof member.ap !== 'number' || member.hp <= 0) return 0;
+        const before = member.ap;
+        const max = member.apMax ?? 3;
+        member.ap = Math.max(0, Math.min(max, before + n));
+        const real = member.ap - before;
+        if (real > 0 && typeof this._battleLog === 'function') {
+            this._battleLog(`⚡ ${member.name} AP +${real} (現為 ${member.ap}/${max})`, 'player');
+        }
+        return real;
+    }
+
+    static loseAp(member, n = 1, log = null) {
+        if (!member || typeof member.ap !== 'number') return 0;
+        const before = member.ap;
+        member.ap = Math.max(0, before - n);
+        const real = before - member.ap;
+        const out = log || this._battleLog;
+        if (real > 0 && typeof out === 'function') {
+            out(`⚡ ${member.name} 被打破防，AP -${real} (現為 ${member.ap}/${member.apMax ?? 3})`, 'system');
+        }
+        return real;
+    }
+
+    // 統一的「進入破防」入口：只在 false→true 時成立並扣 AP。敵方行動中延後到行動結束才扣
+    static markVulnerable(target) {
+        if (!target || target.isVulnerable) return false;
+        target.isVulnerable = true;
+        if (this.isPartyMember(target)) {
+            if (this._enemyActionCtx) this._enemyActionCtx.apLoss.add(target);
+            else this.loseAp(target, 1);
+        }
+        return true;
+    }
+
+    // AP 為 0 的成員，同一次敵方行動中第一次「實際受到」的傷害 +2（回傳 2 或 0）
+    static consumeApZeroBonus(target) {
+        const ctx = this._enemyActionCtx;
+        if (!ctx || !this.isPartyMember(target) || typeof target.ap !== 'number' || target.ap > 0) return 0;
+        if (ctx.apBonus.has(target)) return 0;
+        ctx.apBonus.add(target);
+        return 2;
+    }
+
+    static _beginEnemyAction(log) {
+        if (this._enemyActionCtx) return false;   // 巢狀（亡靈突襲讓小怪出手）沿用外層
+        this._enemyActionCtx = { apBonus: new Set(), apLoss: new Set(), log };
+        return true;
+    }
+
+    static _endEnemyAction() {
+        const ctx = this._enemyActionCtx;
+        this._enemyActionCtx = null;
+        if (!ctx) return;
+        ctx.apLoss.forEach(m => { if (m.hp > 0) this.loseAp(m, 1, ctx.log); });
     }
 
     // 🟢 E3：聖痕統一入口。累計獲得層數（stigmaGained，單場）並通知持有者自己的被動
@@ -326,6 +387,15 @@ export class CombatSystem {
     }
 
     static *executeEnemyIntentSteps(attacker, intent, target, logCallback, enemies, pausable = false) {
+        const owns = this._beginEnemyAction(typeof logCallback === 'function' ? logCallback : null);
+        try {
+            yield* this._executeEnemyIntentStepsInner(attacker, intent, target, logCallback, enemies, pausable);
+        } finally {
+            if (owns) this._endEnemyAction();
+        }
+    }
+
+    static *_executeEnemyIntentStepsInner(attacker, intent, target, logCallback, enemies, pausable = false) {
         const safeLog = typeof logCallback === 'function' ? logCallback : console.log;
         if (!intent) return;
 
@@ -516,6 +586,13 @@ export class CombatSystem {
            logDetails.push(`強襲+2`);
        }
 
+       // QTE：AP 歸零的成員，同一次敵方行動第一次實際受傷 +2（閃避已提前 return，不會消耗；在格擋之前）
+        const apBonus = this.consumeApZeroBonus(target);
+        if (apBonus > 0) {
+            finalDmg += apBonus;
+            logDetails.push(`AP歸零+${apBonus}`);
+        }
+
         // 黑龍常駐被動: 龍王的傲氣（防禦面：自身血量每有10%，自身獲得5%減傷）
         if (target.dragonPride && target.hp > 0 && target.maxHp > 0) {
             const hpTenths = Math.floor((target.hp / target.maxHp) * 10);
@@ -603,7 +680,7 @@ export class CombatSystem {
                 target.armorHits = (target.armorHits || 0) + 1;
                 const effectiveArmorMax = this.getEffectiveArmorMax(target);
                 if (target.armorHits >= effectiveArmorMax && !target.isVulnerable) {
-                    target.isVulnerable = true;
+                    this.markVulnerable(target);
                     if (logCallback) logCallback(`⚠️ 玩家護甲崩潰！進入【破防】狀態！`);
                 }
             }

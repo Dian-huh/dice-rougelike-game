@@ -97,7 +97,7 @@ const SNAP_FIELDS = ['id', 'hp', 'maxHp', 'block', 'ct', 'od', 'maxOd', 'isOD', 
     'dodgeCount', 'bleedStacks', 'poisonTurns', 'gold', 'stolenGold', 'isVulnerable', 'armorHits',
     'atk', 'critBonus', 'critChance', 'speedBonus', 'phase', 'chargeTurns', 'heroicTurns', 'rageTurns',
     'nextDamageBonus', 'forceSpecialNext', 'forceSacrificeNext', 'pendingDelayedHeal',
-    'pendingLightningRecall', 'awakenPending', 'forceSlayerNext', 'escaped', 'stigma'];
+    'pendingLightningRecall', 'awakenPending', 'forceSlayerNext', 'escaped', 'stigma', 'ap'];
 
 function snapEntity(e) {
     const o = {};
@@ -259,7 +259,7 @@ const BATTLE_CASES_HIT = [
 
 function snapBattleEntity(e) {
     const o = snapEntity(e);
-    ['swordIntent', 'stance', 'insightStacks', 'arrows', 'elementArrows', 'thunderSpearMark'].forEach(k => {
+    ['swordIntent', 'stance', 'insightStacks', 'arrows', 'elementArrows', 'thunderSpearMark','ap'].forEach(k => {
         if (e[k] === undefined) return;
         o[k] = (typeof e[k] === 'object') ? JSON.parse(JSON.stringify(e[k])) : e[k];
     });
@@ -960,5 +960,15 @@ export const DebugSystem = {
         const scene = this._game && this._game.scene.getScene('BattleScene');
         if (scene && scene.scene.isActive()) scene.updateUI();
         console.log(`🧪 ${m.id} EX = ${m.exGauge}/${m.exMax}`);
+    },
+
+    // 🧪 直接設定成員 AP：DEBUG.setAp(0, 0) 把第一位成員 AP 歸零
+    setAp(index = 0, value = 3) {
+        const m = gameState.party[index];
+        if (!m) { console.error('⚠️ 沒有這位成員，目前隊伍:', gameState.party.map(x => x.id)); return; }
+        m.ap = Math.max(0, Math.min(m.apMax ?? 3, value));
+        const scene = this._game && this._game.scene.getScene('BattleScene');
+        if (scene && scene.scene.isActive()) scene.updateUI();
+        console.log(`🧪 ${m.id} AP = ${m.ap}/${m.apMax ?? 3}`);
     },
 };

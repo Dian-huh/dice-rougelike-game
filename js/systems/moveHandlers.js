@@ -110,9 +110,10 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
         for (const t of targets) {
             if (t.hp <= 0) continue;
             if (intent.trueDamage || intent.unblockable) {
-                const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1));
+                const apBonus = cs.consumeApZeroBonus(t);
+                const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1)) + apBonus;
                 cs.changeHp(t, -trueDmg, 'TRUE', { hold: undefined, crit: !!isCrit });
-                log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！`);
+                log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！${apBonus > 0 ? `(AP歸零+${apBonus})` : ''}`);
                 landed.add(t);
             } else {
                 const res = cs.applyDamageToTarget(t, baseDmg, log, enemies, attacker, { crit: !!isCrit });
@@ -235,7 +236,7 @@ MOVE_HANDLERS.summon = (ctx, intent) => {
 MOVE_HANDLERS.summon.defaultTo = 'self';
 
 MOVE_HANDLERS.breakArmor = (ctx, intent) => {
-    ctx.targets.forEach(t => { t.armorHits = t.armorMax || 0; t.isVulnerable = true; });
+    ctx.targets.forEach(t => { t.armorHits = t.armorMax || 0; ctx.cs.markVulnerable(t); });
     say(ctx, 'breakArmor');
 };
 

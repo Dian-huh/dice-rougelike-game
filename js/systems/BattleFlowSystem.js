@@ -35,6 +35,7 @@ export class BattleFlowSystem {
         deckSys.fillHandToMax(CombatSystem.getTeamMaxMana());
 
         if (turnCount === 1) {
+            party.forEach(m => { m.ap = m.apMax ?? 3; });
             const logFn = (msg, sender) => appendLogFn(msg, sender);
             // 成員各自的加護（守護、渾身…）
             party.filter(m => m.hp > 0).forEach(m => {
