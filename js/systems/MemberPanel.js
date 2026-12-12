@@ -122,19 +122,28 @@ export const MemberPanel = {
             c.add(txt(ex + 6, ey + eh / 2, `EX ${Math.floor(exVal)}/${exMax}`, 14, '#ffffff').setOrigin(0, 0.5));
         }
 
-        // QTE 佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：EX 條（空）、AP 三格全亮、招架鈕（灰色不可點）。純視覺，沒有接任何邏輯
-        if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {
+        // AP 三格常駐顯示
+        if (!dead) {
             const q = scene.add.graphics();
             const ey = ry(208), eh = ry(40), es = eh * 0.4;
-            const para = (px, py, pw, ph, s) => [{ x: px + s, y: py }, { x: px + pw, y: py }, { x: px + pw - s, y: py + ph }, { x: px, y: py + ph }];
-
-
             const apx = rx(487), apw = rx(70), apg = rx(1);
+            const ap = Math.max(0, member.ap ?? 0);
+            const para = (px, py, pw, ph, s) => [{ x: px + s, y: py }, { x: px + pw, y: py }, { x: px + pw - s, y: py + ph }, { x: px, y: py + ph }];
             for (let i = 0; i < 3; i++) {
-                q.fillStyle(0x1e78ff, 1);
-                q.fillPoints(para(apx + i * (apw + apg), ey, apw, eh, es), true);
+                const points = para(apx + i * (apw + apg), ey, apw, eh, es);
+                q.fillStyle(i < ap ? 0x1e78ff : 0x1b2a44, 1);
+                q.fillPoints(points, true);
+                if (member.ap === 0) {
+                    q.lineStyle(2, 0xff5555, 1);
+                    q.strokePoints(points, true);
+                }
             }
+            c.add(q);
+        }
 
+        // 招架鈕佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：灰色不可點
+        if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {
+            const q = scene.add.graphics();
             const gy = ry(140), gh = ry(115);
             const guardPts = [{ x: rx(740), y: gy }, { x: rx(810), y: gy }, { x: rx(765), y: gy + gh }, { x: rx(695), y: gy + gh }];
             q.fillStyle(0x3a3f4a, 1); q.fillPoints(guardPts, true);

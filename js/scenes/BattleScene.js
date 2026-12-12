@@ -330,6 +330,7 @@ export class BattleScene extends Phaser.Scene {
         const m = member || this.hero;
         const lines = this.collectHeroStatuses(m);
         const stats = [
+            `AP：${m.ap}/${m.apMax ?? 3}`,
             `速度加值：+${CombatSystem.getEffectiveSpeedBonus(m)}`,
             `回復量：x${(m.healRatio || 0) + (m.battleHealBonus || 0)}`,
             `命中：${Math.round(CombatSystem.getEffectiveHit(m) * 100)}%`,
