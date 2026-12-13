@@ -5,6 +5,7 @@
 import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
 import { MoveRunner } from './MoveRunner.js';
+import { GuardSystem } from './GuardSystem.js';
 
 export const AttackFlowSystem = {
     // ============================================================
@@ -41,6 +42,7 @@ export const AttackFlowSystem = {
     },
 
     begin(ctx) {
+        GuardSystem.grantStartBlock(ctx.party || [ctx.hero], ctx.log);   // 招架者結算開始時獲得格擋
         ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0, enemyRun: null };
         return this._nextActor(ctx);
     },
@@ -55,12 +57,17 @@ export const AttackFlowSystem = {
                 this._markOrder(ctx, flow, true);
                 CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
                 CombatSystem.setActingMember(null);
+                GuardSystem.clearAll(ctx.party || [ctx.hero]);
                 ctx._flow = null;
                 return { type: 'DONE' };
             }
 
             const entry = flow.queue[flow.cursor++];
             if (entry.who.hp <= 0) continue;   // 輪到前已死亡（含同速被先打死）：跳過
+            if (entry.kind === 'member' && GuardSystem.isGuarding(entry.who)) {
+                ctx.log(`🛡️ ${entry.who.name} 正在招架，跳過本回合的攻擊骰行動`, 'player');
+                continue;
+            }
             this._markOrder(ctx, flow, false);
 
             if (entry.kind === 'enemy') {

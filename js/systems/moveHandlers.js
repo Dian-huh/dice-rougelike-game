@@ -111,9 +111,10 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
             if (t.hp <= 0) continue;
             if (intent.trueDamage || intent.unblockable) {
                 const apBonus = cs.consumeApZeroBonus(t);
-                const trueDmg = Math.round(baseDmg * (attacker.dmgMul || 1)) + apBonus;
+                const rawTrue = Math.round(baseDmg * (attacker.dmgMul || 1)) + apBonus;
+                const trueDmg = cs.guardReduce(t, rawTrue);
                 cs.changeHp(t, -trueDmg, 'TRUE', { hold: undefined, crit: !!isCrit });
-                log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！${apBonus > 0 ? `(AP歸零+${apBonus})` : ''}`);
+                log(`⚡ ${attacker.name} 使用【${intent.desc}】，對 ${t.name} 造成 ${trueDmg} 點無視防禦與閃避的真實傷害！${apBonus > 0 ? `(AP歸零+${apBonus})` : ''}${trueDmg < rawTrue ? `(招架減半${rawTrue}→${trueDmg})` : ''}`);
                 landed.add(t);
             } else {
                 const res = cs.applyDamageToTarget(t, baseDmg, log, enemies, attacker, { crit: !!isCrit });

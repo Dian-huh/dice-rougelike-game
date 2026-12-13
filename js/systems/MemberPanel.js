@@ -141,16 +141,27 @@ export const MemberPanel = {
             c.add(q);
         }
 
-        // 招架鈕佔位（SHOW_QTE_PLACEHOLDER 開啟時才畫）：灰色不可點
-        if (FLAGS.SHOW_QTE_PLACEHOLDER && !dead) {
+        // 招架鈕：準備階段可用；低 AP 時仍可點擊以顯示戰報提示
+        if (!dead && !opts.battleOver) {
             const q = scene.add.graphics();
             const gy = ry(140), gh = ry(115);
             const guardPts = [{ x: rx(740), y: gy }, { x: rx(810), y: gy }, { x: rx(765), y: gy + gh }, { x: rx(695), y: gy + gh }];
-            q.fillStyle(0x3a3f4a, 1); q.fillPoints(guardPts, true);
+            const guarding = opts.guarding === true;
+            const lowAp = !guarding && member.ap < 1;
+            q.fillStyle(guarding ? 0x168cff : (lowAp ? 0x3a3f4a : 0x53677f), 1); q.fillPoints(guardPts, true);
             q.lineStyle(2, 0x000000, 1); q.strokePoints(guardPts, true);
 
             c.add(q);
-            c.add(txt(rx(745), gy + gh / 2, ' 招\n架', 17, '#999999', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
+            const guardButton = scene.add.rectangle(rx(695), gy, rx(115), gh, 0xffffff, 0).setOrigin(0, 0)
+                .setInteractive({ useHandCursor: true })
+                .on('pointerdown', () => { if (opts.onGuard) opts.onGuard(); });
+            c.add(guardButton);
+            hoverObjs.push(guardButton);
+            c.add(txt(rx(752), gy + gh / 2, guarding ? '招架中' : '招架', guarding ? 15 : 17,
+                lowAp ? '#666666' : '#ffffff', { align: 'center', lineSpacing: 0 }).setOrigin(0.5));
+            HoverTip.attach(scene, guardButton,
+                () => '招架：消耗 1 AP。本回合跳過攻擊骰行動，結算開始時獲得 10 點格擋，受到的傷害減半。再按一次可取消並返還 AP。',
+                () => ({ x: x + w + 12, y: y + gy }));
         }
 
         // 技能鈕（頭像下方）＝現有主動技能；倒下或戰鬥結束後不顯示

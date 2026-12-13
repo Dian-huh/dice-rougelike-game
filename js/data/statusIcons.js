@@ -9,7 +9,7 @@ export const STATUS_ICONS = {
     debuff_assault: '🎯',
     taunt: '📣',
     // 防禦、反擊
-    shield_counter: '🛡️', guardian_counter: '🛡️', counter_stack: '🔁',
+    shield_counter: '🛡️', guardian_counter: '🛡️', counter_stack: '🔁', guard_stance: '🛡️',
     // 敵方機制
     spirit_form: '👻', deadcity_aura: '💀', death_awakening: '⚔️', desperation_ratio: '💢',
     sage_blessing: '🔮',

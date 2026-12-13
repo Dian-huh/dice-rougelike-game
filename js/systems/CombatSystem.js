@@ -332,6 +332,18 @@ export class CombatSystem {
         return 2;
     }
 
+    // ===== QTE：招架 =====
+    static isGuarding(member) {
+        const e = EffectEngine.getEntry(member, 'guard_stance');
+        return !!e && e.stacks > 0;
+    }
+
+    // 招架中受到的傷害減半（無條件進位，至少 1）；沒招架或傷害 ≤ 0 時原樣回傳
+    static guardReduce(member, dmg) {
+        if (!(dmg > 0) || !this.isGuarding(member)) return dmg;
+        return Math.max(1, Math.ceil(dmg / 2));
+    }
+
     static _beginEnemyAction(log) {
         if (this._enemyActionCtx) return false;   // 巢狀（亡靈突襲讓小怪出手）沿用外層
         this._enemyActionCtx = { apBonus: new Set(), apLoss: new Set(), log };
@@ -612,6 +624,13 @@ export class CombatSystem {
 
         // 🟢 固定傷害（弒滅劍）：覆蓋為指定數值，仍會被格擋吸收；呼叫端需同時傳 noScale
         if (opts.fixedDamage != null) finalDmg = opts.fixedDamage;
+
+        // 招架：所有加成之後、格擋之前減半（固定傷害如弒滅劍也減半）
+        const guarded = this.guardReduce(target, finalDmg);
+        if (guarded < finalDmg) {
+            logDetails.push(`招架減半${finalDmg}→${guarded}`);
+            finalDmg = guarded;
+        }
 
         // 4. 格擋 (Block) 抵銷扣除 (玩家與敵人皆適用)
         let blockedAmount = 0;   // 🟢 Stage 5-6：記錄這次實際被格擋吸收的量

@@ -196,6 +196,13 @@ export const EFFECT_REGISTRY = {
         }
     },
 
+    guard_stance: {
+        category: 'CARD_EFFECT',
+        displayName: '招架',
+        getStatusText: () => `招架 (本回合跳過攻擊骰行動；結算開始時獲得10點格擋，受到的傷害減半，護甲值+2)`,
+        liveStatModifier: (entity, entry, statName) => (statName === 'armor' ? 2 : 0)
+    },
+
     //DEBUFF類
     counter_stack: {
         category: 'DEBUFF_LIKE',   // 通用敵方機制類別，不分角色/敵人皆可掛

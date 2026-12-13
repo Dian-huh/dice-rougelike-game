@@ -17,6 +17,7 @@ import { EnemyCell } from '../systems/EnemyCell.js';
 import { getIntentIcon } from '../systems/IntentIcon.js';
 import { STATUS_ICONS, STATUS_ICON_DEFAULT } from '../data/statusIcons.js';
 import { ExSystem } from '../systems/ExSystem.js';
+import { GuardSystem } from '../systems/GuardSystem.js';
 
 // ============================================================
 // 🟢 戰報逐行播放：遊戲邏輯仍是「一瞬間結算完」，但訊息會排隊、一句一句慢慢顯示。
@@ -1112,6 +1113,15 @@ export class BattleScene extends Phaser.Scene {
         this.checkBattleEnd();
     }
 
+    // 🟢 Q1：招架（準備階段切換）。與出牌相同的鎖定條件
+    toggleGuard(member) {
+        if (this._battleOver || this.isPickingTarget || this.rerollPromptContainer
+            || this._logBusy() || this._stepPaused || this._attackFlowRunning) return;
+        this._sequenceActive = false;
+        GuardSystem.toggle(member, (m, s) => this.appendLog(m, s));
+        this.updateUI();
+    }
+
     // 成員倒下：卡片留在牌堆（由 canPlayCard 擋下），戰後才移除；隊長倒下時由下一位存活成員接手畫面上的 hero（S5 起不再需要）
     onMemberDeath(member) {
         if (this.party.every(m => m.hp <= 0)) return;   // 全滅由 checkBattleEnd 處理
@@ -1781,7 +1791,9 @@ export class BattleScene extends Phaser.Scene {
                 statusItems: this.getHeroStatusItems(m),
                 onClick: () => this.toggleStatusPanel(m),
                 onSkill: () => this.useMemberSkill(m),
-                onEx: () => this.useMemberEx(m)
+                onEx: () => this.useMemberEx(m),
+                guarding: GuardSystem.isGuarding(m),
+                onGuard: () => this.toggleGuard(m)
             });
             (panel.hoverObjects || []).forEach(o => this._registerHover(o, m));
             this._memberPanels.push(panel);
