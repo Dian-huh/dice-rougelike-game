@@ -115,6 +115,7 @@ export const RANGER_DATA = {
         1: {
             name: '普通攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             ranged: true,
             execute: (hero, enemy, cs, log, flowCtx, enemies) => {
                 const dmg = cs.getEffectiveAtk(hero);
@@ -127,6 +128,7 @@ export const RANGER_DATA = {
         2: {
             name: '廣域射擊',
             scope: 'ALL_ENEMIES',
+            attack: true,
             ranged: true,
             execute: (hero, enemy, cs, log, flowCtx, enemies) => {
                 const targets = cs.getHittableEnemies(enemies);
@@ -153,6 +155,7 @@ export const RANGER_DATA = {
         3: {
             name: '爆擊攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             ranged: true,
             execute: (hero, enemy, cs, log, flowCtx, enemies) => {
                 const dmg = cs.getEffectiveAtk(hero) + cs.getEffectiveCritBonus(hero);
@@ -165,6 +168,7 @@ export const RANGER_DATA = {
         4: {
             name: '破甲箭',
             scope: (hero) => ((hero.arrows || 0) >= 1 ? 'SINGLE_ENEMY' : 'SELF'),
+            attack: (hero) => (hero.arrows || 0) >= 1,
             ranged: true,
             execute: (hero, enemy, cs, log, flowCtx, enemies) => {
                 if ((hero.arrows || 0) < 1 || !enemy) {
@@ -198,6 +202,7 @@ export const RANGER_DATA = {
         6: {
             name: '傾瀉火力',
             scope: 'ALL_ENEMIES',   // 目標是隨機單體，不需要玩家指定
+            attack: true,
             ranged: true,
             execute: (hero, enemy, cs, log, flowCtx, enemies) => {
                 if (cs.getHittableEnemies(enemies).length === 0) return;

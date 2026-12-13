@@ -132,6 +132,124 @@ export class UIInteractionSystem {
     }
 
     /**
+     * 🟢 Q2：破防追擊限時選人。cfg: { stage, cost, targets, party, candidates, windowMs, onChosen({follower,target}), onSkip() }
+     * 滑鼠點成員或按 1/2/3 選人；時間到、空白鍵、Esc、「放棄」＝放棄（不扣 AP）。倒數用真實時間。
+     * 多個 Break 目標時，上方列出敵人按鈕可切換追擊目標（預設第一個）
+     */
+    static createFollowUpSession(scene, cfg) {
+        const pp = scene.popupPos || { x: 960, y: 540 };
+        const party = cfg.party || [];
+        const eligible = new Set(cfg.candidates || []);
+        const multiTarget = cfg.targets.length > 1;
+        const W = 960, H = multiTarget ? 440 : 340;
+        const reasonOf = (m) => m.hp <= 0 ? '倒下'
+            : (eligible.has(m) ? '' : ((m.ap ?? 0) < cfg.cost ? 'AP不足' : '招架中'));
+        return {
+            container: null, _update: null, _handlers: [], _done: false, _target: null,
+
+            show() {
+                this.destroy();
+                this._done = false;
+                this._target = cfg.targets[0];
+                scene.isPickingTarget = true;
+                const c = scene.add.container(0, 0).setDepth(1600);
+                this.container = c;
+                const top = pp.y - H / 2;
+
+                c.add(scene.add.rectangle(pp.x, pp.y, W, H, 0x000000, 0.95).setStrokeStyle(S(2), 0xffcc00));
+                c.add(scene.add.text(pp.x, top + 36,
+                    `⚔️ 破防追擊！${cfg.stage === 2 ? '（追加）' : ''}消耗 ${cfg.cost} AP`,
+                    { fontSize: px(17), fill: '#ffcc00' }).setOrigin(0.5));
+
+                // 倒數條
+                const barW = W - 80;
+                c.add(scene.add.rectangle(pp.x - barW / 2, top + 78, barW, 14, 0x333333).setOrigin(0, 0.5));
+                const bar = scene.add.rectangle(pp.x - barW / 2, top + 78, barW, 14, 0xffcc00).setOrigin(0, 0.5);
+                c.add(bar);
+
+                let y = top + 120;
+                if (multiTarget) {
+                    c.add(scene.add.text(pp.x, y, '選擇追擊目標：', { fontSize: px(13), fill: '#ffaaaa' }).setOrigin(0.5));
+                    const btns = [];
+                    cfg.targets.forEach((t, i) => {
+                        const x = pp.x + (i - (cfg.targets.length - 1) / 2) * 230;
+                        const b = scene.add.text(x, y + 44, t.name, {
+                            fontSize: px(13), fill: '#ffffff', backgroundColor: i === 0 ? '#aa4444' : '#442222',
+                            padding: { x: S(8), y: S(5) }
+                        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+                        b.on('pointerdown', () => {
+                            this._target = t;
+                            btns.forEach(o => o.b.setBackgroundColor(o.t === t ? '#aa4444' : '#442222'));
+                        });
+                        btns.push({ b, t });
+                        c.add(b);
+                    });
+                    y += 100;
+                }
+
+                const n = Math.max(1, party.length);
+                party.forEach((m, i) => {
+                    const ok = eligible.has(m);
+                    const why = reasonOf(m);
+                    const x = pp.x + (i - (n - 1) / 2) * 280;
+                    const btn = scene.add.text(x, y + 60,
+                        `[${i + 1}] ${m.name}\nHP ${m.hp}/${m.maxHp}　AP ${m.ap ?? 0}/${m.apMax ?? 3}${why ? `\n(${why})` : ''}`, {
+                            fontSize: px(13), fill: ok ? '#ffffff' : '#666666', backgroundColor: ok ? '#1a382b' : '#1a1a1a',
+                            align: 'center', padding: { x: S(10), y: S(6) }, lineSpacing: S(4)
+                        }).setOrigin(0.5);
+                    if (ok) btn.setInteractive({ useHandCursor: true }).on('pointerdown', () => this._choose(m));
+                    c.add(btn);
+                });
+
+                c.add(scene.add.text(pp.x, top + H - 36, '[ 🚫 放棄 (空白鍵) ]', {
+                    fontSize: px(13), fill: '#ff6666', backgroundColor: '#222', padding: { x: S(8), y: S(4) }
+                }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => this._skip()));
+
+                const t0 = performance.now();
+                this._update = () => {
+                    const left = Math.max(0, cfg.windowMs - (performance.now() - t0));
+                    bar.setScale(left / cfg.windowMs, 1);
+                    if (left <= 0) this._skip();
+                };
+                scene.events.on('update', this._update);
+
+                const kb = scene.input.keyboard;
+                if (kb) {
+                    const add = (ev, fn) => { kb.on(ev, fn); this._handlers.push([ev, fn]); };
+                    ['ONE', 'TWO', 'THREE'].forEach((k, i) => add(`keydown-${k}`, () => { if (party[i]) this._choose(party[i]); }));
+                    add('keydown-SPACE', () => this._skip());
+                    add('keydown-ESC', () => this._skip());
+                }
+            },
+
+            _choose(m) {
+                if (this._done || !eligible.has(m)) return;
+                this._done = true;
+                this.destroy();
+                cfg.onChosen({ follower: m, target: this._target });
+            },
+
+            _skip() {
+                if (this._done) return;
+                this._done = true;
+                this.destroy();
+                cfg.onSkip();
+            },
+
+            destroy() {
+                if (this._update) { scene.events.off('update', this._update); this._update = null; }
+                const kb = scene.input.keyboard;
+                if (kb) this._handlers.forEach(([ev, fn]) => kb.off(ev, fn));
+                this._handlers = [];
+                if (!this.container) return;
+                this.container.destroy();
+                this.container = null;
+                scene.isPickingTarget = false;
+            }
+        };
+    }
+
+    /**
      * 戰鬥中選隊友：直接點我方佔位（S12-b）。介面與 createAllyPickerSession 相同：onChosen(member)、onCancel()
      * 需要 scene.partyViews / scene.renderPartyActors()（BattleScene 提供）
      */

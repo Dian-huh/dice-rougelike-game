@@ -124,8 +124,10 @@ export class BattleScene extends Phaser.Scene {
         this._display = null;            // 序列播放期間的顯示狀態覆蓋層：角色 → 受擊後狀態快照
         this._fxSkipping = false;
         this._pumpScheduled = false;
-        CombatSystem.setHitListener((ev) =>
-            this.markLog(ev.type === 'HOLD' ? { type: 'HOLD', ms: ev.ms } : { type: 'HIT', ev }));
+        CombatSystem.setHitListener((ev) => this.markLog(
+            ev.type === 'HOLD' ? { type: 'HOLD', ms: ev.ms }
+            : ev.type === 'BREAK' ? { type: 'BREAK', target: ev.target }
+            : { type: 'HIT', ev }));
         this.events.once('shutdown', () => CombatSystem.setHitListener(null));
 
         // 🟢 新增：目標選擇 / 攻擊骰結算狀態機相關旗標
@@ -150,6 +152,7 @@ export class BattleScene extends Phaser.Scene {
         this._logSpeed = loadLogSpeed();
         this._stepPaused = false;   // 逐段招式暫停中：鎖定出牌/主動技/暫停選單
         this._redrawUsedThisTurn = false;
+        this._followUpBusy = false;
 
         // UI 區塊
         this.popupPos = L.popup;            // 供 UIInteractionSystem 的彈出視窗定位
@@ -600,6 +603,7 @@ export class BattleScene extends Phaser.Scene {
 
     _applyMarker(meta) {
         if (meta.type === 'HIT') { this._applyHitMarker(meta.ev); return; }
+        if (meta.type === 'BREAK') { this._playBreakFx(meta.target); return; }
         if (meta.type !== 'TURN_ORDER') return;   // HOLD：只佔時間，沒有畫面動作
         this._flowTimeline = meta.done ? null : meta;
         this._drawTimelineBar();
@@ -762,6 +766,7 @@ export class BattleScene extends Phaser.Scene {
         if (!m || !mult) return 0;
         if (m.type === 'HIT') return Math.round((m.ev.hold ?? HIT_HOLD_DEFAULT) * mult);
         if (m.type === 'HOLD') return Math.round(m.ms * mult);
+        if (m.type === 'BREAK') return Math.round(400 * mult);
         return 0;
     }
 
@@ -1068,6 +1073,7 @@ export class BattleScene extends Phaser.Scene {
                 CombatSystem.tickActionDOT(member, say);
                 this.updateUI();
                 this.checkBattleEnd();
+                this.offerFollowUp();
             };
             // 技能需要指定敵人（遊俠射擊）：沿用出牌的目標選擇規則
             const scope = typeof member.getActiveSkillScope === 'function' ? member.getActiveSkillScope() : null;
@@ -1111,6 +1117,7 @@ export class BattleScene extends Phaser.Scene {
         this.renderHandUI();
         this.updateUI();
         this.checkBattleEnd();
+        this.offerFollowUp();
     }
 
     // 🟢 Q1：招架（準備階段切換）。與出牌相同的鎖定條件
@@ -1395,6 +1402,14 @@ export class BattleScene extends Phaser.Scene {
         if (ev.blocked > 0) this._floatText(x - 40, y + 36, `🛡${ev.blocked}`, '#8ec9ff', 34);
     }
 
+    // Break 特效掛點：目前只有飄字，S14 演出階段在這裡加慢動作與鏡頭
+    _playBreakFx(enemy) {
+        if (!this._fxOn()) return;
+        const a = this._anchorCache.get(enemy);
+        if (!a) return;
+        this._floatText(a.x, a.y - a.h * 0.35, 'BREAK!', '#ffcc33', 72);
+    }
+
     // 飄字放在場景層（不放進會被重建的容器），所以畫面刷新不會把它清掉
     _floatText(x, y, str, color, size) {
         const k = this._fxScale();
@@ -1481,6 +1496,7 @@ export class BattleScene extends Phaser.Scene {
         this.renderHandUI();
         this.updateUI();
         this.checkBattleEnd();
+        this.offerFollowUp();
     }
 
     // 🟢 S11：棄牌重抽。花 REDRAW_COST 費（全隊魔力），手牌全棄後抽 N+1 張，每回合 1 次
@@ -1564,7 +1580,16 @@ export class BattleScene extends Phaser.Scene {
                     this._beginSequence();
                     this._runAttackStep(resumeFn(), resumeFn, onDone);
                 });
-            });    
+            });  
+        } else if (step.type === 'NEED_FOLLOWUP') {
+            this.whenLogIdle(() => {
+                this._uiDirty = true;
+                this._flushUI();
+                this.promptFollowUp(step, (payload) => {
+                    this._beginSequence();
+                    this._runAttackStep(resumeFn(payload), resumeFn, onDone);
+                });
+            });      
         } else if (step.type === 'ACTION_UPDATE') {
             CombatSystem.reapPartyDeaths();
             this.updateUI();
@@ -1578,7 +1603,7 @@ export class BattleScene extends Phaser.Scene {
         this._runAttackStep(
             step,
             (payload) => AttackFlowSystem.resumeSolo(this.battleCtx, payload),
-            () => { this.updateUI(); this.checkBattleEnd(); }
+            () => { this.updateUI(); this.checkBattleEnd(); this.offerFollowUp(); }
         );
     }
 
@@ -1615,6 +1640,36 @@ export class BattleScene extends Phaser.Scene {
         });
         session.show();
         this.rerollPromptContainer = session.container;
+    }
+
+    // 🟢 Q2：限時追擊選人
+    promptFollowUp(step, onResolved) {
+        const session = UIInteractionSystem.createFollowUpSession(this, {
+            ...step,
+            party: this.party,
+            onChosen: (payload) => onResolved(payload),
+            onSkip: () => onResolved({ skip: true })
+        });
+        session.show();
+    }
+
+    // 🟢 Q2：準備階段的行動（卡片、主動技、EX、偷打）結束後，檢查這次行動內有沒有敵人進 Break
+    offerFollowUp() {
+        if (this._battleOver || this._attackFlowRunning || this.isPickingTarget || this.rerollPromptContainer
+            || this.battleCtx._solo || this._followUpBusy) return;
+        const step = AttackFlowSystem.beginFollowUp(this.battleCtx);
+        if (step.type === 'DONE') return;
+        this._followUpBusy = true;
+        this._runAttackStep(
+            step,
+            (payload) => AttackFlowSystem.resumeFollowUp(this.battleCtx, payload),
+            () => {
+                this._followUpBusy = false;
+                this.renderHandUI();
+                this.updateUI();
+                this.checkBattleEnd();
+            }
+        );
     }
 
     checkBattleEnd() {

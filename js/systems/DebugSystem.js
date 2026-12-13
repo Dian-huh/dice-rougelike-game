@@ -257,6 +257,12 @@ const BATTLE_CASES_HIT = [
     { id: 'hit_multi3',           party: ['hero', 'ranger', 'swordsman'], hit: 0.6, enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] }
 ];
 
+const BATTLE_CASES_FOLLOWUP = [
+    { id: 'followup_forest',      party: ['hero', 'swordsman'],           followup: 'always', enemies: ['goblin', 'goblin_shaman', 'goblin_scout'] },
+    { id: 'followup_boundary',    party: ['hero', 'ranger', 'swordsman'], followup: 'always', enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'followup_boss_dragon', party: ['swordsman'],                   followup: 'always', enemies: ['black_dragon'] },
+];
+
 function snapBattleEntity(e) {
     const o = snapEntity(e);
     ['swordIntent', 'stance', 'insightStacks', 'arrows', 'elementArrows', 'thunderSpearMark','ap'].forEach(k => {
@@ -311,6 +317,10 @@ function runBattleCase(c) {
                         else if (step.type === 'NEED_REROLL_CONFIRM') step = AttackFlowSystem.resume(ctx, { reroll: false });
                         else if (step.type === 'ACTION_UPDATE') { CombatSystem.reapPartyDeaths(); step = AttackFlowSystem.resume(ctx); }
                         else if (step.type === 'WAIT_DELAY') step = AttackFlowSystem.resume(ctx);
+                        else if (step.type === 'NEED_FOLLOWUP') {
+                            step = AttackFlowSystem.resume(ctx, c.followup === 'always'
+                                ? { follower: step.candidates[0], target: step.targets[0] } : { skip: true });
+                        }
                         else throw new Error(`未知的 step 類型: ${step.type}`);
                     }
                     CombatSystem.reapPartyDeaths();
@@ -669,7 +679,9 @@ export const DebugSystem = {
     },
 
     compareBattle(opts = {}) {
-        const cases = (opts.hit ? BATTLE_CASES_HIT : [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])])
+        const cases = (opts.followup ? BATTLE_CASES_FOLLOWUP
+            : opts.hit ? BATTLE_CASES_HIT
+            : [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])])
             .filter(c => !opts.caseId || c.id === opts.caseId);
         if (cases.length === 0) { console.error(`⚠️ 找不到案例 ${opts.caseId}`); return { ok: false }; }
 

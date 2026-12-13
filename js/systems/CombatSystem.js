@@ -15,6 +15,8 @@ export class CombatSystem {
         this._activeTeam = null;
         this._memberDeathHandler = null;
         this._enemyActionCtx = null;
+        this._breakLog = [];
+        this._followUpActive = false;
     }
 
     static setActiveTeam(team) { this._activeTeam = team || null; }
@@ -280,11 +282,41 @@ export class CombatSystem {
         return null;
     }
 
-    static _onEnemyBreak() {
+    // enemy：剛進入 Break 的敵人；deferFx＝true 時 Break 特效由呼叫端稍後自己發出（排在傷害之後）
+    static _onEnemyBreak(enemy = null, deferFx = false) {
         this.getParty().forEach(m => ExSystem.gain(m, 3));
         // QTE：打進 Break 的行動者 AP +1（只認玩家方正在行動的成員，敵方行動中的連鎖不算）
         const actor = this._actingMember;
-        if (actor && this.isPartyMember(actor)) this.gainAp(actor, 1);
+        if (actor && this.isPartyMember(actor)) {
+            this.gainAp(actor, 1);
+            // Q2：記錄這次行動內進 Break 的敵人，行動結束後由追擊流程處理（追擊本身造成的 Break 不記）
+            if (enemy && !this._followUpActive) {
+                this._breakLog = this._breakLog || [];
+                if (!this._breakLog.includes(enemy)) this._breakLog.push(enemy);
+            }
+        }
+        if (enemy && !deferFx) this.emitBreak(enemy);
+    }
+
+    static emitBreak(enemy) {
+        if (this._hitListener) this._hitListener({ type: 'BREAK', target: enemy });
+    }
+
+    static drainBreakLog() {
+        const list = this._breakLog || [];
+        this._breakLog = [];
+        return list;
+    }
+
+    static clearBreakLog() { this._breakLog = []; }
+
+    // 消耗 AP（追擊用）；不足回傳 false
+    static spendAp(member, n, log = null) {
+        if (!member || typeof member.ap !== 'number' || member.ap < n) return false;
+        member.ap -= n;
+        const out = log || this._battleLog;
+        if (typeof out === 'function') out(`⚡ ${member.name} 消耗 ${n} AP (現為 ${member.ap}/${member.apMax ?? 3})`, 'player');
+        return true;
     }
 
     // ===== QTE：AP（反應行動點）=====
@@ -386,7 +418,7 @@ export class CombatSystem {
             e.isOD = false;
             e.od = 0;
             e.isBreak = true;
-            this._onEnemyBreak();
+            this._onEnemyBreak(e);
             if (log) log(`🔗 ${source.name} 陷入 Break，${e.name} 受【兄弟同心】影響一同 Break！`);
             this.resolveEnemyIntent(e);
         });
@@ -573,7 +605,8 @@ export class CombatSystem {
         if (typeof target.onTakeHit === 'function') {
             target.onTakeHit(logCallback);
         }
-        if (!wasBreak && target.isBreak) { this._onEnemyBreak(); this._propagateBreak(target, logCallback); }
+        const justBroke = !wasBreak && target.isBreak;
+        if (justBroke) { this._onEnemyBreak(target, true); this._propagateBreak(target, logCallback); }
 
         // 🟢 若這一擊讓敵人當場進入Break，立刻重新驗證意圖並更新顯示，
         // 不要等到敵人真正執行動作時才切換，避免玩家看到過期的預告文字
@@ -707,6 +740,7 @@ export class CombatSystem {
             this._hitLog(logCallback, `🛡️ 傷害被完全抵銷！`);
             this.emitHit({ type: 'HIT', target, amount: 0, blocked: blockedAmount });
         }
+        if (justBroke) this.emitBreak(target);   // Q2：Break 特效排在這一擊的傷害之後
     }
 
     // 🟢 通用召喚：存活上限 4（含召喚者），逐隻生成並呼叫 onSpawn；回傳實際生成的敵人

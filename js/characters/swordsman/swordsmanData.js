@@ -146,6 +146,7 @@ export const SWORDSMAN_DATA = {
         1: {
             name: '普通攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 const insightBonus = consumeInsightBonus(hero, log);
                 let atkVal = combatSys.getEffectiveAtk(hero) + insightBonus;
@@ -162,6 +163,7 @@ export const SWORDSMAN_DATA = {
         2: {
             name: '技能1',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             ranged: (hero) => hero.stance === 'SHEATHED',   // 只有收刀版（剎那）是遠程
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 const insightBonus = consumeInsightBonus(hero, log);
@@ -199,6 +201,7 @@ export const SWORDSMAN_DATA = {
         3: {
             name: '爆擊攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 const insightBonus = consumeInsightBonus(hero, log);
                 const critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero) + insightBonus;
@@ -211,6 +214,7 @@ export const SWORDSMAN_DATA = {
         4: {
             name: '技能2',
             scope: 'SELF',   // 拔刀版是對全體造成傷害，不需要玩家指定目標，內部自行遍歷 enemies 即可
+            attack: (hero) => hero.stance === 'DRAWN',
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 if (hero.stance === 'SHEATHED') {
                     // 寂寞無為：獲得3次閃避，劍意+1，獲得慧眼
@@ -262,6 +266,7 @@ export const SWORDSMAN_DATA = {
         6: {
             name: '技能3',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 const insightBonus = consumeInsightBonus(hero, log);
                 if (hero.stance === 'SHEATHED') {
@@ -316,7 +321,7 @@ export const SWORDSMAN_DATA = {
                 en.isOD = false;
                 en.od = 0;
                 en.isBreak = true;
-                combatSys._onEnemyBreak();
+                combatSys._onEnemyBreak(en);
                 combatSys.resolveEnemyIntent(en);
             });
             log(`🛡️ [EX:鏡花水月] 敵方全體進入 Break 狀態！`);

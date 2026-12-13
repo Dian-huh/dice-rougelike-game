@@ -6,6 +6,7 @@ import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
 import { MoveRunner } from './MoveRunner.js';
 import { GuardSystem } from './GuardSystem.js';
+import { FollowUpSystem, FOLLOWUP_WINDOW_MS, FOLLOWUP_COSTS } from './FollowUpSystem.js';
 
 export const AttackFlowSystem = {
     // ============================================================
@@ -43,6 +44,7 @@ export const AttackFlowSystem = {
 
     begin(ctx) {
         GuardSystem.grantStartBlock(ctx.party || [ctx.hero], ctx.log);   // 招架者結算開始時獲得格擋
+        CombatSystem.clearBreakLog();
         ctx._flow = { queue: this._buildTimeline(ctx), cursor: 0, actor: null, pendingReattacks: 0, enemyRun: null };
         return this._nextActor(ctx);
     },
@@ -96,6 +98,7 @@ export const AttackFlowSystem = {
             return this._handleEmbeddedSoloResult(ctx, this.resumeSolo(ctx, payload));
         }
         if (flow.stage === 'WAIT_ENEMY_STEP') return this._advanceEnemyRun(ctx) || this._nextActor(ctx);
+        if (flow.stage === 'WAIT_FOLLOWUP') return this._handleEmbeddedFollowUpResult(ctx, this.resumeFollowUp(ctx, payload));
         if (flow.stage === 'WAIT_UPDATE') return this._startAction(ctx);
         return { type: 'DONE' };
     },
@@ -432,8 +435,7 @@ export const AttackFlowSystem = {
             const soloStep = this.beginSolo(ctx);
             return this._handleEmbeddedSoloResult(ctx, soloStep);
         }
-        flow.stage = 'WAIT_UPDATE';
-        return { type: 'ACTION_UPDATE' };
+        return this._handleEmbeddedFollowUpResult(ctx, this.beginFollowUp(ctx));
     },
 
     _handleEmbeddedSoloResult(ctx, soloResult) {
@@ -447,6 +449,80 @@ export const AttackFlowSystem = {
             return soloResult;
         }
         return this._finishActionSegment(ctx);
+    },
+
+    _handleEmbeddedFollowUpResult(ctx, r) {
+        const flow = ctx._flow;
+        if (r.type === 'NEED_FOLLOWUP') {
+            flow.stage = 'WAIT_FOLLOWUP';
+            return r;
+        }
+        flow.stage = 'WAIT_UPDATE';
+        return { type: 'ACTION_UPDATE' };
+    },
+
+    // ============================================================
+    // 破防追擊（Q2）：這次行動內進入 Break 的敵人，玩家限時選一位隊友追擊（1AP → 2AP 階梯）
+    // 準備階段（卡片、主動技、EX、偷打）由 BattleScene 在行動結束時呼叫；結算階段嵌在 _finishActionSegment
+    // ============================================================
+    beginFollowUp(ctx) {
+        const broken = CombatSystem.drainBreakLog().filter(e => e.hp > 0 && e.isBreak);
+        ctx._fu = broken.length > 0 ? { stage: 1, broken, target: null } : null;
+        return this._followUpNext(ctx);
+    },
+
+    _followUpNext(ctx) {
+        const fu = ctx._fu;
+        if (!fu || ctx.enemies.every(e => e.hp <= 0)) { ctx._fu = null; return { type: 'DONE' }; }
+        const cost = FOLLOWUP_COSTS[fu.stage - 1];
+        const targets = fu.stage === 1
+            ? fu.broken.filter(e => e.hp > 0 && e.isBreak)
+            : (fu.target && fu.target.hp > 0 ? [fu.target] : []);
+        const candidates = CombatSystem.getParty().filter(m => FollowUpSystem.isEligible(m, cost));
+        if (targets.length === 0 || candidates.length === 0) { ctx._fu = null; return { type: 'DONE' }; }
+        return { type: 'NEED_FOLLOWUP', stage: fu.stage, cost, targets, candidates, windowMs: FOLLOWUP_WINDOW_MS };
+    },
+
+    // payload: { follower, target } 或 { skip: true }（放棄／逾時，不扣 AP）
+    resumeFollowUp(ctx, payload = {}) {
+        const fu = ctx._fu;
+        if (!fu) return { type: 'DONE' };
+        const follower = payload && payload.follower;
+        const target = payload && (payload.target || fu.target || fu.broken[0]);
+        const cost = FOLLOWUP_COSTS[fu.stage - 1];
+        if (!follower || (payload && payload.skip) || !target || target.hp <= 0
+            || !FollowUpSystem.isEligible(follower, cost)) {
+            ctx._fu = null;
+            return { type: 'DONE' };
+        }
+        CombatSystem.spendAp(follower, cost, (m, s) => ctx.log(m, s));
+        this.runFollowUp(ctx, follower, target);
+        fu.target = target;
+        fu.stage += 1;
+        if (fu.stage > FOLLOWUP_COSTS.length) { ctx._fu = null; return { type: 'DONE' }; }
+        return this._followUpNext(ctx);
+    },
+
+    // 一次獨立的攻擊骰行動：不吃指定骰／連打／威壓／重骰，不觸發新的追擊（追擊者仍會因 Break 補 AP）
+    runFollowUp(ctx, follower, target) {
+        const face = FollowUpSystem.rollFace(follower);
+        const skill = face && follower.diceSkills[face];
+        if (!skill) { ctx.log(`⚠️ ${follower.name} 沒有可用的攻擊型骰面，追擊落空`, 'system'); return; }
+        const rawScope = skill.scope;
+        const scope = (typeof rawScope === 'function' ? rawScope(follower) : rawScope) || 'SINGLE_ENEMY';
+        ctx.log(`⚔️ ${follower.name} 發動【破防追擊】→ ${target.name}！擲出 [${face}] 點：${skill.name}`, 'player');
+        const flowState = { actor: follower, pendingReattacks: 0 };   // 再攻擊在追擊中不觸發
+        CombatSystem._followUpActive = true;
+        try {
+            if (scope === 'SINGLE_ENEMY') {
+                this._executePlayerDiceActionCore(ctx, face, target, flowState, !!target.isFlying);
+            } else {
+                this._executePlayerDiceActionCore(ctx, face, null, flowState);
+            }
+        } finally {
+            CombatSystem._followUpActive = false;
+            CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
+        }
     },
 
     _executePlayerDiceAction(ctx, dice, targetEnemy, savedFlyingState = null) {

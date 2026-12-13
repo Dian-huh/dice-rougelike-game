@@ -43,6 +43,7 @@ export const HERO_DATA = {
         1: {
             name: '普通攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log) => {
                 const atkVal = combatSys.getEffectiveAtk(hero);
                 log(`⚔️ 觸發 [1:普通攻擊] 造成 ${atkVal} 基礎傷害並給予1層聖痕(現有聖痕: ${hero.stigma})`);
@@ -64,6 +65,7 @@ export const HERO_DATA = {
         3: {
             name: '爆擊攻擊',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log) => {
                 let critDmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
                 let holyDmg = hero.stigma/2;
@@ -76,6 +78,7 @@ export const HERO_DATA = {
         4: {
             name: '技能2',
             scope: 'ALL_ENEMIES',
+            attack: true,
             execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
                 // ALL_ENEMIES 只呼叫一次：傷害先算一次，增益與聖痕整招只加一次
                 const targets = combatSys.getHittableEnemies(enemies);
@@ -108,6 +111,7 @@ export const HERO_DATA = {
         6: {
             name: '技能3',
             scope: 'SINGLE_ENEMY',
+            attack: true,
             execute: (hero, enemy, combatSys, log) => {
                 let s3Dmg = 3 + combatSys.getEffectiveCritBonus(hero) + hero.stigma;
                 log(`🗡️ 觸發 [6:技能3] 造成 ${s3Dmg} 點傷害！聖光護體!!`);

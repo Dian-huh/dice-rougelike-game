@@ -28,6 +28,8 @@ DEBUG.listEnemies()
 | `DEBUG.setIntent(enemyIndex, intentId, opts)` | 強制指定戰鬥中敵人的招式；`opts` 可先設定敵人狀態以滿足招式條件。 | `DEBUG.setIntent(0, 'HEAT_WAVE', { ct: 4 })` |
 | `DEBUG.forceStepwise` | 設為 `true` 強制採逐步攻擊流程；設回 `false` 關閉。這是屬性，不是函式。 | `DEBUG.forceStepwise = true` |
 
+追擊視窗只要有敵人進入 Break 就會出現。測試時可用 `DEBUG.setEx(index, 9999)` 充滿劍豪的 EX，再發動劍豪 EX 讓敵人進入 Break。
+
 ## 冒險流程與節點測試
 
 以下地圖節點指令需先用 `DEBUG.startTestRun()` 啟動測試冒險，並在地圖畫面選好區域。
