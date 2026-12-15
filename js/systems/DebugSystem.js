@@ -106,7 +106,7 @@ function snapEntity(e) {
     return o;
 }
 
-function discoverCases(enemyId) {
+function discoverCases(enemyId, extraFlagSets = []) {
     const probe = createEnemyInstance(enemyId, 0);
     const phases = (probe.phaseThresholds && probe.phaseThresholds.length) ? [1, 2] : [1];
     const flagSets = [{}, { forceSpecialNext: true }, { forceSacrificeNext: true },
@@ -138,6 +138,7 @@ function discoverCases(enemyId) {
     sweep(flagSets, '');
     sweep([{ block: 6 }], 'b|');   // 盾擊等「格擋夠才出現」的招式
     sweep([{ isOD: true }], 'o|');   // OD 狂暴才會出現的招式（黑龍威壓）
+    if (extraFlagSets.length > 0) sweep(extraFlagSets, 'x|');
     return [...found.values()];
 }
 
@@ -843,6 +844,48 @@ export const DebugSystem = {
         console.table(rows);
         console.log(`📋 尚未宣告化的招式：${rows.length} 種`);
         return rows;
+    },
+
+    // 🧪 列出每隻敵人每個招式的 parry 標記，並檢查一般小怪（非 isBoss、非四門衛）不得有任何標記
+    listParry() {
+        const guardianIds = new Set(['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian']);
+        const extraFlags = [{ isFlying: false, lockedBeforeGroundThunder: false }];
+        const seen = new Set();
+        const rows = [];
+        const violations = [];
+        Object.keys(ENEMY_DATABASE).forEach(id => {
+            const def = ENEMY_DATABASE[id];
+            const isBoss = !!def.isBoss;
+            const isGuardian = guardianIds.has(id);
+            const role = isBoss ? 'Boss' : isGuardian ? '門衛' : '小怪';
+            discoverCases(id, extraFlags).forEach(c => {
+                const parry = c.intent.parry || '';
+                const k = `${id}|${c.intent.id}|${parry}`;
+                if (seen.has(k)) return;
+                seen.add(k);
+                const bad = !isBoss && !isGuardian && !!parry;
+                const row = {
+                    敵人: id,
+                    類別: role,
+                    招式: c.intent.id,
+                    type: c.intent.type,
+                    scope: c.intent.scope || '',
+                    parry,
+                    parryHint: c.intent.parryHint || '',
+                    檢查: bad ? '❌ 小怪不可標記' : ''
+                };
+                rows.push(row);
+                if (bad) violations.push(row);
+            });
+        });
+        console.table(rows);
+        if (violations.length === 0) {
+            console.log(`✅ 一般小怪（非 isBoss、非四門衛）皆無 parry 標記（共 ${rows.length} 個招式）`);
+        } else {
+            console.error(`❌ 發現 ${violations.length} 個一般小怪招式帶有 parry 標記：`);
+            console.table(violations);
+        }
+        return { ok: violations.length === 0, rows, violations };
     },
 
     inspectParty() {

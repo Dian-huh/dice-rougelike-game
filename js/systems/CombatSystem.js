@@ -376,6 +376,27 @@ export class CombatSystem {
         return Math.max(1, Math.ceil(dmg / 2));
     }
 
+    // ===== QTE：彈反執行者 =====
+    // 全體攻擊（scope:'ALL'）：存活、未招架、本回合速度最快者代表全隊；同速依站位。找不到回傳 null（直接承受）
+    static getParryRepresentative() {
+        const cands = this.getAliveParty().filter(m => !this.isGuarding(m));
+        if (cands.length === 0) return null;
+        const party = this.getParty();
+        return cands.reduce((best, m) => {
+            const sm = this.getMemberSpeed(m), sb = this.getMemberSpeed(best);
+            if (sm !== sb) return sm > sb ? m : best;
+            return party.indexOf(m) < party.indexOf(best) ? m : best;
+        });
+    }
+
+    // 這一招由誰彈反：全體招式＝代表者；單體＝被鎖定的受擊者（已倒下或招架中則 null）
+    static getParryExecutor(intent, target) {
+        if (!intent) return null;
+        if (intent.scope === 'ALL') return this.getParryRepresentative();
+        if (!target || target.hp <= 0 || this.isGuarding(target)) return null;
+        return target;
+    }
+
     static _beginEnemyAction(log) {
         if (this._enemyActionCtx) return false;   // 巢狀（亡靈突襲讓小怪出手）沿用外層
         this._enemyActionCtx = { apBonus: new Set(), apLoss: new Set(), log };
@@ -988,7 +1009,8 @@ export class CombatSystem {
             /(\d+)(\s*點(?:真實|普攻)?傷害)/g,
             (m, n, tail) => `${Math.round(Number(n) * mul)}${tail}`
         );
-        return base + this.getIntentTargetLabel(intent);
+        const hint = intent.parryHint ? `\n💡 ${intent.parryHint}` : '';
+        return base + hint + this.getIntentTargetLabel(intent);
     }
 
     // 🟢 中途被打進Break時，作廢原本鎖定的非一般意圖，改成當下的一般行動

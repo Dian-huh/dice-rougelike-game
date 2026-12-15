@@ -6,7 +6,7 @@ import { EffectEngine } from '../../systems/EffectEngine.js';
 
 // 黑龍招式（Break 池與常規池共用，避免重複貼同一份宣告）
 const BD = {
-    claw: () => ({ id: 'CLAW', type: 'ATTACK', value: 3, hits: 2, canCrit: true, effects: ['attack'], desc: '🐾 爪擊 (造成 2 次 3 點傷害)' }),
+    claw: () => ({ id: 'CLAW', type: 'ATTACK', value: 3, hits: 2, canCrit: true, effects: ['attack'], parry: 'red', desc: '🐾 爪擊 (造成 2 次 3 點傷害)' }),
     charge: () => ({
         id: 'CHARGE', type: 'BUFF', desc: '✨ 蓄力 (獲得 1CT，回復 7 點血量)',
         effects: ['ct', 'heal'], ct: 1, heal: 7,
@@ -26,9 +26,9 @@ const BD = {
             c.log(`😱 ${c.attacker.name} 發動【威壓】！${c.target.name} 下次攻擊骰鎖定為 1，且本回合無法使用主動技能！`);
         }
     }),
-    dive: (ct) => ({ id: 'DIVE', type: 'ATTACK', value: 7 + ct, canCrit: true, effects: ['attack'], desc: `💥 墜擊 (造成 ${7 + ct} 點傷害，解除飛行)` }),
-    judgment: (od) => ({ id: 'JUDGMENT', type: 'SPECIAL', value: 5 + od, trueDamage: true, consumeCt: 3, effects: ['attack'], desc: `⚡ 制裁 (造成 ${5 + od} 點真實傷害)` }),
-    breath: () => ({ id: 'BREATH', type: 'ATTACK', value: 7, consumeCt: 1, statusEffect: { type: 'poison', turns: 3 }, effects: ['attack'], desc: '☠️ 吐息 (消耗1CT，造成 7 點傷害並附加劇毒3回合)' })
+    dive: (ct) => ({ id: 'DIVE', type: 'ATTACK', value: 7 + ct, canCrit: true, effects: ['attack'], parry: 'purple', desc: `💥 墜擊 (造成 ${7 + ct} 點傷害，解除飛行)` }),
+    judgment: (od) => ({ id: 'JUDGMENT', type: 'SPECIAL', value: 5 + od, trueDamage: true, consumeCt: 3, effects: ['attack'], parry: 'purple', desc: `⚡ 制裁 (造成 ${5 + od} 點真實傷害)` }),
+    breath: () => ({ id: 'BREATH', type: 'ATTACK', value: 7, consumeCt: 1, statusEffect: { type: 'poison', turns: 3 }, effects: ['attack'], parry: 'purple', desc: '☠️ 吐息 (消耗1CT，造成 7 點傷害並附加劇毒3回合)' })
 };
 
 
@@ -235,6 +235,8 @@ export const FOREST_ENEMIES = {
                 {
                     id: 'WILD_THRASH',
                     type: 'ATTACK',
+                    parry: 'purple',
+                    parryHint: '連續攻擊及最後的全體攻擊需留意招架時機。',
                     desc: `🔨 亂砸 (執行 3 次 ${this.atk} 點傷害，然後造成 1 次全體爆擊傷害)`,
                     run: function* (c) {
                         c.log(`🔨 ${c.attacker.name} 發動【亂砸】！狂暴地連續揮擊！`);
@@ -288,6 +290,7 @@ export const FOREST_ENEMIES = {
             const ramMove = {
                 id: 'RAM_ATTACK',
                 type: 'SPECIAL',
+                parry: 'purple',
                 consumeCt: 1,
                 desc: '💥 衝撞 (消耗1CT，造成單體爆擊傷害並給予目標暈眩)',
                 effects: ['damage', 'status'],

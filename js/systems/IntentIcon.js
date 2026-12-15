@@ -53,7 +53,7 @@ function damageNumber(enemy, it, eff) {
 export function getIntentIcon(enemy) {
     const it = enemy && enemy.currentIntent;
     if (!it) return null;
-    if (it.type === 'STUNNED') return { icon: '💫', number: null };
+    if (it.type === 'STUNNED') return { icon: '💫', number: null, parry: null };
     const eff = new Set(it.effects || []);
-    return { icon: it.icon || pickIcon(it, eff), number: damageNumber(enemy, it, eff) };
+    return { icon: it.icon || pickIcon(it, eff), number: damageNumber(enemy, it, eff), parry: it.parry || null };
 }

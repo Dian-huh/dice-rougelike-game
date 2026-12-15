@@ -1290,7 +1290,9 @@ export class BattleScene extends Phaser.Scene {
                 if (this.isPickingTarget || this.rerollPromptContainer || this._logBusy()) return;
                 this.toggleEnemyStatusPanel(enemy);
             };
-            view.setIntent(getIntentIcon(enemy), CombatSystem.getIntentDisplayDesc(enemy));
+            const intentInfo = getIntentIcon(enemy);
+            view.setIntent(intentInfo, CombatSystem.getIntentDisplayDesc(enemy));
+            view.setParryWarn(intentInfo && intentInfo.parry === 'purple');
 
             const cellW = isBoss ? C.wBoss : C.w;
             const cell = EnemyCell.draw(this, enemy, C.right - cellW, cellY,

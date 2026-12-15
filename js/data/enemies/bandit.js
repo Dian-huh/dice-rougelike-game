@@ -16,13 +16,13 @@ const FLAME_GLASS_DATA = Object.assign(Object.create(BASE_ENEMY), {
 
     getIntent(turnCount, speedDice, self) {
         const doubleAttack = {
-            id: 'DOUBLE_ATTACK', type: 'ATTACK', value: (this.atk)/2, hits: 2, canCrit: true, effects: ['attack'],
+            id: 'DOUBLE_ATTACK', type: 'ATTACK', value: (this.atk)/2, hits: 2, canCrit: true, effects: ['attack'], parry: 'red',
             desc: `⚔️ 普攻 (造成 2 次 ${this.atk/2} 點傷害)`
         };
         if (this.isBreak) return doubleAttack;
 
         const heatWave = {
-            id: 'HEAT_WAVE', type: 'SPECIAL', bossSpecial: true, consumeCt: this.ct, scope: 'ALL',
+            id: 'HEAT_WAVE', type: 'SPECIAL', bossSpecial: true, consumeCt: this.ct, scope: 'ALL', parry: 'purple',
             desc: `🌡️ 膨冷熱波 (消耗全部CT，全體爆擊傷害並給予灼燒 ${2 + this.ct} 層與凍傷 ${2 + this.ct}T)`,
             effects: ['ct', 'damage', 'effect'],
             capture: { spent: (c) => c.attacker.ct },          // 以「執行當下」的 CT 結算，不是預告時的數字
@@ -101,7 +101,7 @@ export const BANDIT_ENEMIES = {
         getIntent(turnCount, speedDice, self) {
             // 逃亡失敗後最優先；旗標在「執行」時才清除，避免 Break 重新解析意圖時遺失
             const sacrifice = {
-                id: 'SACRIFICE_STRIKE', type: 'SPECIAL',
+                id: 'SACRIFICE_STRIKE', type: 'SPECIAL', parry: 'purple',
                 desc: '💢 捨身一擊 (自身HP-10，造成目標最大生命值1/2的傷害)',
                 effects: ['setFlag', 'selfLoss', 'damage'],
                 setFlag: { forceSacrificeNext: false },
@@ -180,7 +180,7 @@ export const BANDIT_ENEMIES = {
             // 蓄力後的下一回合：必定發動蓄力外的隨機特殊行動
             if (this.forceSpecialNext) {
                 return Phaser.Utils.Array.GetRandom([
-                    { id: 'ANNIHILATE_FIST', scope:'ALL', type: 'SPECIAL', bossSpecial: true, desc: '🔥 湮滅焰拳 (全體爆擊傷害，若目標有灼燒效果變為2倍爆擊傷害，敵方灼燒增加2層)',
+                    { id: 'ANNIHILATE_FIST', scope:'ALL', type: 'SPECIAL', bossSpecial: true, parry: 'purple', desc: '🔥 湮滅焰拳 (全體爆擊傷害，若目標有灼燒效果變為2倍爆擊傷害，敵方灼燒增加2層)',
                       effects: ['damage', 'effect'],
                       // 灼燒判定在傷害之前（openMsg 先執行），延長灼燒沿用同一個判定結果
                       openMsg: (c) => {
@@ -196,7 +196,7 @@ export const BANDIT_ENEMIES = {
                       effect: [{ id: 'debuff_burn', n: 2, mode: 'add' }],
                       effectMsg: (c) => `🔥 ${whoLabel(c)} 的【灼燒】增加 2 層！`
                     },
-                    { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, icon: '⚔️', desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
+                    { id: 'JET_FLAME', type: 'SPECIAL', bossSpecial: true, icon: '⚔️', parry: 'purple', desc: '🔥 噴流熾炎 (造成單體攻擊力傷害並使目標灼燒增加2層，再造成目標灼燒層數的傷害)',
                         run: (c) => {
                           c.log(`🔥 ${c.attacker.name} 發動【噴流熾炎】！`);
                           const res = c.cs.applyDamageToTarget(c.target, c.cs.getEffectiveEnemyAtk(c.attacker), c.log, c.enemies, c.attacker);
@@ -217,7 +217,7 @@ export const BANDIT_ENEMIES = {
 
             return Phaser.Utils.Array.GetRandom([
                 normalAttack,
-                { id: 'FLAME_FIST', type: 'ATTACK', value: this.atk, canCrit: true, statusEffect: { type: 'burn', stacks: 3 }, effects: ['attack'], desc: `🔥 炎拳 (造成 ${this.atk} 點傷害並給予3層灼燒)` }
+                { id: 'FLAME_FIST', type: 'ATTACK', value: this.atk, canCrit: true, statusEffect: { type: 'burn', stacks: 3 }, effects: ['attack'], parry: 'red', desc: `🔥 炎拳 (造成 ${this.atk} 點傷害並給予3層灼燒)` }
             ]);
         }
     }),
@@ -240,7 +240,7 @@ export const BANDIT_ENEMIES = {
             if (this.isBreak) return normalAttack;
 
             if (this.forceSpecialNext) {
-                return { id: 'ABSOLUTE_FREEZE', type: 'SPECIAL', bossSpecial: true, desc: '🧊 絕對冰結 (單體爆擊傷害，並給予2層冰結)',
+                return { id: 'ABSOLUTE_FREEZE', type: 'SPECIAL', bossSpecial: true, parry: 'purple', desc: '🧊 絕對冰結 (單體爆擊傷害，並給予2層冰結)',
                     effects: ['damage', 'status'],
                     openMsg: (c) => `🧊 ${c.attacker.name} 發動【絕對冰結】！`,
                     damage: critDamage,

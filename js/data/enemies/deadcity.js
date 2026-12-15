@@ -88,7 +88,7 @@ export const DEADCITY_ENEMIES = {
                 return this.basicAttack();
             }
             if (this.ct >= this.maxCt) {
-                return { id: 'SPIRIT_BOMB', type: 'SPECIAL', consumeCt: this.maxCt, desc: '💥 靈體炸彈 (消耗全部CT，召喚亡靈，自己死亡並對玩家造成爆擊傷害)',
+                return { id: 'SPIRIT_BOMB', type: 'SPECIAL', consumeCt: this.maxCt, parry: 'purple', desc: '💥 靈體炸彈 (消耗全部CT，召喚亡靈，自己死亡並對玩家造成爆擊傷害)',
                     consumeCtTiming: 'before',
                     effects: ['summon', 'selfDestruct'],
                     summon: ['undead'], summonIcon: '👻', summonSilentCap: true 
@@ -217,7 +217,7 @@ export const DEADCITY_ENEMIES = {
     
                 const general = [
                     this.basicAttack(),
-                    { id: 'ASSAULT', type: 'SPECIAL', desc: '🗡️ 突襲 (單體爆擊傷害並使目標破防，再對全體造成1點傷害)',
+                    { id: 'ASSAULT', type: 'SPECIAL', parry: 'red', desc: '🗡️ 突襲 (單體爆擊傷害並使目標破防，再對全體造成1點傷害)',
                       effects: ['breakArmor', 'damage'],
                       breakArmorMsg: (c) => `🗡️ ${c.attacker.name} 發動【突襲】！${c.target.name} 護甲值歸零並進入【破防】狀態！`,
                       damage: critDamage,
@@ -231,7 +231,7 @@ export const DEADCITY_ENEMIES = {
                       effectMsg: (c) => `😱 ${c.attacker.name} 發動【恐懼】！${c.target.name} 陷入【威壓】(2回合)與【凍傷】(4回合)！` 
                     },
 
-                    { id: 'UNDEAD_SLASH', scope: 'ALL', type: 'SPECIAL', desc: '💀 亡靈斬擊 (處死其他死寂之城小怪，重複X+1次造成全體4點傷害並獲得4點格擋)',
+                    { id: 'UNDEAD_SLASH', scope: 'ALL', type: 'SPECIAL', parry: 'red', desc: '💀 亡靈斬擊 (處死其他死寂之城小怪，重複X+1次造成全體4點傷害並獲得4點格擋)',
                         run: (c) => {
                             const victims = (c.enemies || []).filter(e => e !== c.attacker && e.hp > 0 && e.faction === 'deadcity');
                             c.log(`💀 ${c.attacker.name} 發動【亡靈斬擊】！`);
@@ -281,7 +281,7 @@ export const DEADCITY_ENEMIES = {
                 }
 
                 if (this.ct >= 2) {
-                    pool.push({ id: 'UNDEAD_RAID', type: 'SPECIAL', consumeCt: 2,
+                    pool.push({ id: 'UNDEAD_RAID', type: 'SPECIAL', consumeCt: 2, parry: 'purple',
                         desc: '⚔️ 亡靈突襲 (消耗2CT，造成單體4點傷害，其他死寂之城小怪立刻各發動一次普通攻擊)',
                         effects: ['damage'], damage: 4,
                         openMsg: (c) => `⚔️ ${c.attacker.name} 發動【亡靈突襲】！`,
@@ -315,7 +315,7 @@ export const DEADCITY_ENEMIES = {
             _slayerIntent() {
                 const x = this.ct;
                 return {
-                    id: 'ANNIHILATE_SWORD', type: 'SPECIAL', consumeCt: x,
+                    id: 'ANNIHILATE_SWORD', type: 'SPECIAL', consumeCt: x, parry: 'purple',
                     desc: `🗡️ 弒滅劍 (消耗全部CT[${x}]，使目標血量變為${Math.max(0, 50 - x * 10)}%最大血量，覺醒${x}回合並移除自身靈體化)`,
                     effects: ['ct', 'setFlag', 'damage', 'log', 'effect'],
                     // 全部以「執行當下」的 CT 與目標血量結算，不是預告時的數字

@@ -84,6 +84,12 @@ export class ActorView {
         this._refreshStroke();
     }
 
+    setParryWarn(flag) {
+        if (this._destroyed || this.actor.hp <= 0) return;
+        this._bodyHit.base = flag ? { w: 5, c: 0xb05cff } : { w: 3, c: this.baseStroke };
+        this._refreshStroke();
+    }
+
     // 這個角色所有可被滑鼠指到的物件（佔位本體、資訊格底板、意圖圖標），供場景登記 hover 用
     hitObjects() {
         return [...this._hits.map(h => h.rect), ...(this._intentHit ? [this._intentHit] : [])];
