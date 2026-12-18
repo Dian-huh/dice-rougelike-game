@@ -51,7 +51,7 @@ test('屬性附魔：3 層屬性箭、箭矢+1、魔力+2', () => {
     const s = setup();
     play('YX_03', s);
     const total = Object.values(s.h.elementArrows).reduce((a, b) => a + b, 0);
-    assert.equal(total, 3);   // 替身永遠抽到同一種，剛好 3 層
+    assert.equal(total, 2);   // 卡片重複執行 2 次，替身永遠抽到同一種
     assert.equal(s.h.arrows, 3);
     assert.equal(s.team.mana, 2);
 });

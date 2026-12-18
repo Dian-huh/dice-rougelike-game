@@ -9,14 +9,14 @@ const BG = {
         effects: ['heal'], heal: (c) => Math.floor(c.attacker.maxHp * 0.15), healOverflowToBlock: true,
         healMsg: (c) => `🙏 ${c.attacker.name} 發動【祈求加護】，回復 ${c.healed} 點HP！`
     }),
-    thrust: () => ({ id: 'THRUST', type: 'ATTACK', value: 4, canCrit: true, statusEffect: { type: 'bleed', stacks: 2 }, effects: ['attack'], parry: 'red', desc: '🗡️ 突刺 (造成4點傷害並給予流血2)' }),
-    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', scope: 'ALL', value: 4, canCrit: true, effects: ['attack'], attackTo: 'party', parry: 'red', desc: '💫 橫掃 (造成4點傷害)' }),
+    thrust: () => ({ id: 'THRUST', type: 'ATTACK', value: 4, canCrit: true, statusEffect: { type: 'bleed', stacks: 2 }, effects: ['attack'], parry: 'red', parryTiming: { preset: 'standard' }, desc: '🗡️ 突刺 (造成4點傷害並給予流血2)' }),
+    sweep: () => ({ id: 'SWEEP', type: 'ATTACK', scope: 'ALL', value: 4, canCrit: true, effects: ['attack'], attackTo: 'party', parry: 'red', parryTiming: { preset: 'standard' }, desc: '💫 橫掃 (造成4點傷害)' }),
     ascend: () => ({
         id: 'ASCEND', type: 'BUFF', desc: '🦅 展翼 (進入飛行狀態)',
         effects: ['setFlag'], setFlag: { isFlying: true },
         setFlagMsg: (c) => `🦅 ${c.attacker.name} 振翅升空進入【飛翔】狀態！`
     }),
-    danceFlower: () => ({ id: 'DANCE_FLOWER', type: 'ATTACK', value: 2, hits: 4, canCrit: true, consumeCt: 2, bossHeal: true, effects: ['attack'], parry: 'red', desc: '🌸 舞花 (造成4次2點傷害)' }),
+    danceFlower: () => ({ id: 'DANCE_FLOWER', type: 'ATTACK', value: 2, hits: 4, canCrit: true, consumeCt: 2, bossHeal: true, effects: ['attack'], parry: 'red', parryTiming: { preset: 'fast' }, desc: '🌸 舞花 (造成4次2點傷害)' }),
     groundSlam: (maxCt) => ({
         id: 'GROUND_SLAM', type: 'SPECIAL', consumeCt: maxCt, bossHeal: true, parry: 'purple',
         scope: 'ALL',
@@ -29,7 +29,7 @@ const BG = {
         blockMsg: (c) => `🛡️ ${c.attacker.name} 獲得 7 點格擋！`
     }),
     continuousThrust: () => ({
-        id: 'CONTINUOUS_THRUST', type: 'SPECIAL', consumeCt: 2, bossHeal: true, parry: 'red',
+        id: 'CONTINUOUS_THRUST', type: 'SPECIAL', consumeCt: 2, bossHeal: true, parry: 'red', parryTiming: { preset: 'standard' },
         desc: '🗡️ 連續刺擊 (護甲歸零+流血3，若已有流血則追加2次1點傷害)',
         effects: ['breakArmor', 'status', 'damage'],
         breakArmorMsg: '',
@@ -50,7 +50,7 @@ const BG = {
         damage: 10
     }),
     lightningSpear: () => ({
-        id: 'LIGHTNING_SPEAR', type: 'SPECIAL', consumeCt: 3, bossHeal: true, parry: 'red',
+        id: 'LIGHTNING_SPEAR', type: 'SPECIAL', consumeCt: 3, bossHeal: true, parry: 'red', parryTiming: { preset: 'heavy' },
         desc: '⚡ 引雷槍 (7點傷害+電擊，若目標有流血則追加暈眩)',
         effects: ['damage', 'status', 'selfBuff', 'setFlag'],
         openMsg: (c) => `⚡ ${c.attacker.name} 發動【引雷槍】！`,
@@ -64,7 +64,7 @@ const BG = {
         setFlag: { pendingLightningRecall: true }
     }),
     thunderThrust: () => ({
-        id: 'THUNDER_THRUST', type: 'SPECIAL', consumeCt: 1, bossHeal: true, parry: 'red',
+        id: 'THUNDER_THRUST', type: 'SPECIAL', consumeCt: 1, bossHeal: true, parry: 'red', parryTiming: { preset: 'standard' },
         desc: '⚡ 天雷突刺 (傷害=4+流血層數+電擊層數)',
         effects: ['damage', 'status'],
         // 傷害依「加流血之前」的層數，所以 damage 排在 status 前面
@@ -147,7 +147,7 @@ export const BOUNDARY_ENEMIES = {
             ];
             // CT-1盾擊：需要目前格擋 >= 5 才會被納入選招池，避免發動失敗
                 pool.push({
-                    id: 'SHIELD_BASH', type: 'SPECIAL', consumeCt: 1, value: 3, parry: 'red',
+                    id: 'SHIELD_BASH', type: 'SPECIAL', consumeCt: 1, value: 3, parry: 'red', parryTiming: { preset: 'standard' },
                     desc: '🛡️ 盾擊 (消耗5點格擋，對敵方單體造成3點傷害並施加暈眩2回合)',
                     effects: ['selfCost', 'damage', 'status'],
                     selfCost: { block: 5 },
@@ -170,11 +170,11 @@ export const BOUNDARY_ENEMIES = {
                 return this.basicAttack();
             }
             if (this.ct >= this.maxCt) {
-                return { id: 'TRIPLE_SLASH', type: 'ATTACK', value: this.atk, hits: 3, canCrit: true, hitFx: { interval: 320, lastHold: 500 }, consumeCt: this.maxCt, effects: ['attack'], parry: 'red', desc: `🗡️ 連續劈砍 (消耗全部CT，造成3次${this.atk}點普攻傷害)` };
+                return { id: 'TRIPLE_SLASH', type: 'ATTACK', value: this.atk, hits: 3, canCrit: true, hitFx: { interval: 320, lastHold: 500 }, consumeCt: this.maxCt, effects: ['attack'], parry: 'red', parryTiming: { preset: 'fast' }, desc: `🗡️ 連續劈砍 (消耗全部CT，造成3次${this.atk}點普攻傷害)` };
             }
             const pool = [
                 this.basicAttack(),
-                { id: 'SLASH', type: 'ATTACK', value: 4, canCrit: true, effects: ['attack'], parry: 'red', desc: '🗡️ 劈砍 (造成單體4點傷害)' },
+                { id: 'SLASH', type: 'ATTACK', value: 4, canCrit: true, effects: ['attack'], parry: 'red', parryTiming: { preset: 'standard', warns:[600] }, desc: '🗡️ 劈砍 (造成單體4點傷害)' },
                 { id: 'GAIN_COUNTER', type: 'SPECIAL', desc: '🛡️ 獲得1層反擊',
                   effects: ['effect'], effect: [{ id: 'counter_stack', n: 1 }],
                   effectMsg: (c) => `🛡️ ${c.attacker.name} 獲得 1 層【反擊】！` }
@@ -259,7 +259,7 @@ export const BOUNDARY_ENEMIES = {
                 return this.basicAttack();
             }
             if (this.ct >= this.maxCt) {
-                return { id: 'ARMOR_PIERCE', type: 'SPECIAL', value: 5, consumeCt: this.maxCt, parry: 'red', desc: '🎯 破甲箭 (消耗全部CT，敵方單體護甲值歸零並造成5點傷害、流血2層)',
+                return { id: 'ARMOR_PIERCE', type: 'SPECIAL', value: 5, consumeCt: this.maxCt, parry: 'red', parryTiming: { preset: 'standard' }, desc: '🎯 破甲箭 (消耗全部CT，敵方單體護甲值歸零並造成5點傷害、流血2層)',
                     effects: ['breakArmor', 'damage', 'status'],
                     breakArmorMsg: (c) => `🎯 ${c.attacker.name} 發動【破甲箭】！${c.target.name} 護甲值歸零並進入【破防】狀態！`,
                     status: [{ type: 'bleed', stacks: 2, msg: (c) => `🩸 ${c.target.name} 附加2層【流血】！` }],
@@ -271,7 +271,7 @@ export const BOUNDARY_ENEMIES = {
                 { id: 'DODGE', type: 'SPECIAL', desc: '🌀 閃避',
                   effects: ['dodge'], dodgeMsg: (c) => `🌀 ${c.attacker.name} 準備【閃避】！` 
                 },
-                { id: 'RAPID_FIRE', type: 'ATTACK', value: 1, hits: 3, canCrit: true, effects: ['attack'], hitFx: { intervals: [170, 140, 110], lastHold: 300 }, parry: 'red', desc: '🏹 連射 (造成3次1點傷害)' }
+                { id: 'RAPID_FIRE', type: 'ATTACK', value: 1, hits: 3, canCrit: true, effects: ['attack'], hitFx: { intervals: [170, 140, 110], lastHold: 300 }, parry: 'red', parryTiming: { preset: 'fast' }, desc: '🏹 連射 (造成3次1點傷害)' }
             ];
             if (this.ct >= 1) {
                 pool.push({ id: 'RESUPPLY', type: 'SPECIAL', consumeCt: 1, desc: '🎯 補充箭矢 (下次造成傷害提升2點)',

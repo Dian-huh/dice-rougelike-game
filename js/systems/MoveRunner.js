@@ -10,6 +10,8 @@
 //   ctx.halt = true：handler 可要求中止後續 effects（自爆、逃亡用）
 //   handler.defaultTo：該 handler 未指定 to 時的預設目標（例如 selfBuff 可設 'self'）
 // Step 2 才會往這裡填 damage / status / heal ...
+import { ParrySystem } from './ParrySystem.js';
+
 export const STEPWISE_DELAY_MS = 300;
 export const MOVE_HANDLERS = {};
 // 🟢 「打到才給」：這些對我方的效果，只給預判會被主要傷害打中的成員
@@ -22,8 +24,13 @@ export class MoveRunner {
 
     // 邏輯是否在每一擊之間真正暫停。畫面演出已改由戰報標記驅動，所以預設不暫停；
     // 只有需要「停下來等玩家輸入」的招式（日後的 QTE 彈反）才明確寫 stepwise: true
+    static hasParry(intent) {
+        return !!intent && (intent.parry === 'red' || intent.parryRun === true);
+    }
+
+    // 有彈反窗口的招式一律逐段執行（需要停下來等玩家輸入）
     static isStepwise(intent) {
-        return !!(intent && intent.stepwise === true);
+        return !!(intent && (intent.stepwise === true || this.hasParry(intent)));
     }
 
     // 這個招式是否有「對玩家方」的效果（決定要不要鎖定目標）。intent.lockTarget 可明確覆寫
@@ -36,6 +43,22 @@ export class MoveRunner {
             return to === 'hero';
         });
         return effectHit || typeof intent.run === 'function';
+    }
+
+    // 預設紅光段：只算打向我方、沒有 When 條件的 attack／damage；回傳 Map<effect 索引, 段數>
+    static parrySegments(intent, ctx) {
+        const segs = new Map();
+        (intent.effects || []).forEach((name, idx) => {
+            if (name !== 'attack' && name !== 'damage') return;
+            if (typeof intent[`${name}When`] === 'function') return;
+            const h = MOVE_HANDLERS[name];
+            const to = intent[`${name}To`] || intent.to || (h && h.defaultTo) || 'hero';
+            if (to !== 'hero' && to !== 'party') return;
+            const hits = this.resolve(intent.hits, ctx) || 1;
+            const strikes = (name === 'damage' && Array.isArray(intent.damage)) ? intent.damage.length : 1;
+            segs.set(idx, hits * strikes);
+        });
+        return segs;
     }
 
     // 預判本招式的「主要傷害」會不會打中各個我方成員（只看閃避；多段：段數 > 閃避次數 才算打中）
@@ -58,6 +81,7 @@ export class MoveRunner {
             });
         });
         hitsOn.forEach((n, t) => plan.set(t, trueDmg || n > (t.dodgeCount || 0)));
+        plan.counts = hitsOn;   // 彈反後重算預判用
         return plan;
     }
 
@@ -115,6 +139,74 @@ export class MoveRunner {
         }
         ctx.hitPlan = this.buildHitPlan(intent, ctx);
 
+        // ===== 彈反（Q3-b1）=====
+        const st = {
+            on: pausable && this.hasParry(intent),
+            implicit: intent.parry === 'red',
+            segs: new Map(), total: 0, startWindow: false,
+            cache: new Map(), exec: new Map(), reached: new Set(),
+            parried: 0, missed: 0, parriedImplicit: 0, interrupted: false
+        };
+        if (st.implicit) st.segs = this.parrySegments(intent, ctx);
+        st.segs.forEach(n => { st.total += n; });
+        if (st.implicit && !intent.parryRun && st.total === 0) { st.startWindow = true; st.total = 1; }
+        ctx.parryState = st;
+        ctx.effectIdx = -1;
+
+        ctx.refreshHitPlan = () => {
+            const counts = ctx.hitPlan.counts;
+            if (!counts) return;
+            const trueDmg = !!(intent.trueDamage || intent.unblockable);
+            counts.forEach((n, t) => ctx.hitPlan.set(t, trueDmg || (n - st.parriedImplicit) > (t.dodgeCount || 0)));
+        };
+        // 開窗並取得結果（結果存入 cache；同一段不會重複開窗）
+        const resolveParry = function* (key, isImplicit) {
+            if (st.cache.has(key)) return;
+            const executor = st.on ? cs.getParryExecutor(intent, ctx.target) : null;
+            let parried = false;
+            if (executor) {
+                const tm = ParrySystem.timingFor(intent, st.cache.size);   // st.cache.size＝這是第幾個窗口
+                parried = !!(yield { type: 'PARRY', executor, key, idx: st.cache.size, intentId: intent.id,
+                                     windowMs: tm.window, gapMs: tm.gap, warnMs: tm.warn });
+                st.exec.set(key, executor);
+            }
+            st.cache.set(key, parried);
+            if (parried && isImplicit) { st.parriedImplicit += 1; ctx.refreshHitPlan(); }
+        };
+        // 「輪到」這一段：計數、輸出戰報、判定是否完全彈反
+        const reachParry = (key) => {
+            if (st.reached.has(key)) return st.cache.get(key);
+            st.reached.add(key);
+            const parried = st.cache.get(key);
+            if (parried) {
+                st.parried += 1;
+                safeLog(`🛡️ ${st.exec.get(key).name} 彈反成功！架開了這一段攻擊`);
+                if (st.missed === 0 && st.parried >= st.total) {
+                    st.interrupted = true;
+                    ctx.interrupted = true;
+                    ctx.halt = true;
+                    safeLog(`⚡ 完全彈反！${attacker.name} 的後續行動被打斷`);
+                }
+            } else {
+                st.missed += 1;
+            }
+            return parried;
+        };
+        // 預設紅光段（handler 在每一擊前呼叫）：回傳 true＝這一段被彈掉
+        ctx.parrySeg = function* (si, i) {
+            if (!st.on || !st.implicit || !st.segs.has(ctx.effectIdx)) return false;
+            const key = `${ctx.effectIdx}:${si}:${i}`;
+            yield* resolveParry(key, true);
+            return reachParry(key);
+        };
+        // 招式自己用 run 宣告的窗口（亂砸、亡靈斬擊）
+        ctx.parry = function* (key) {
+            if (!st.on) return false;
+            yield* resolveParry(key, false);
+            return reachParry(key);
+        };
+        ctx.parryPlan = (n) => { st.total += n; };
+
         // 開場文字（舊分支多半以「發動【招式名】」開頭）
         if (intent.openMsg) {
             const m = this.resolve(intent.openMsg, ctx);
@@ -129,7 +221,20 @@ export class MoveRunner {
         };
         if (timing === 'before') consume();
 
-        for (const name of (intent.effects || [])) {
+        // 第一個窗口在任何效果之前先開：破防、狀態這類「打到才給」的效果才吃得到彈反結果
+        if (st.on && st.implicit && !intent.parryRun) {
+            if (st.startWindow) {
+                yield* resolveParry('start', false);
+                reachParry('start');   // 彈到＝整招打斷
+            } else {
+                yield* resolveParry(`${st.segs.keys().next().value}:0:0`, true);
+            }
+        }
+
+        const effects = intent.effects || [];
+        for (let idx = 0; idx < effects.length; idx++) {
+            const name = effects[idx];
+            ctx.effectIdx = idx;
             if (ctx.halt) break;
 
             const handler = MOVE_HANDLERS[name];
@@ -162,7 +267,7 @@ export class MoveRunner {
         }
 
         // 保底：所有 effects 之後執行；只寫 run 的招式 effects 可省略
-        if (typeof intent.run === 'function') {
+        if (typeof intent.run === 'function' && !ctx.interrupted) {
             const r = intent.run(ctx);
             if (r && typeof r.next === 'function') yield* r;
         }
@@ -170,7 +275,7 @@ export class MoveRunner {
         if (timing === 'after') consume();
 
         // 取代舊分支各自呼叫的 applyBossHealOnSpecial，招式宣告 bossHeal: true 即可
-        if (intent.bossHeal) {
+        if (intent.bossHeal && !ctx.interrupted) {
            // 回血依「實際打到的目標」：run 招式自行填 ctx.healTargets；全體招式取預判打中的成員
            let basis = ctx.healTargets;
            if (!basis && intent.scope === 'ALL') basis = cs.getAliveParty().filter(m => ctx.hitPlan.get(m) !== false);

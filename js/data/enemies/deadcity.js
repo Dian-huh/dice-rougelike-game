@@ -217,7 +217,7 @@ export const DEADCITY_ENEMIES = {
     
                 const general = [
                     this.basicAttack(),
-                    { id: 'ASSAULT', type: 'SPECIAL', parry: 'red', desc: '🗡️ 突襲 (單體爆擊傷害並使目標破防，再對全體造成1點傷害)',
+                    { id: 'ASSAULT', type: 'SPECIAL', parry: 'red', parryTiming: { preset: 'heavy' }, desc: '🗡️ 突襲 (單體爆擊傷害並使目標破防，再對全體造成1點傷害)',
                       effects: ['breakArmor', 'damage'],
                       breakArmorMsg: (c) => `🗡️ ${c.attacker.name} 發動【突襲】！${c.target.name} 護甲值歸零並進入【破防】狀態！`,
                       damage: critDamage,
@@ -231,8 +231,8 @@ export const DEADCITY_ENEMIES = {
                       effectMsg: (c) => `😱 ${c.attacker.name} 發動【恐懼】！${c.target.name} 陷入【威壓】(2回合)與【凍傷】(4回合)！` 
                     },
 
-                    { id: 'UNDEAD_SLASH', scope: 'ALL', type: 'SPECIAL', parry: 'red', desc: '💀 亡靈斬擊 (處死其他死寂之城小怪，重複X+1次造成全體4點傷害並獲得4點格擋)',
-                        run: (c) => {
+                    { id: 'UNDEAD_SLASH', scope: 'ALL', type: 'SPECIAL', parry: 'red', parryRun: true, parryTiming: { preset: 'standard', gaps: [450] }, desc: '💀 亡靈斬擊 (處死其他死寂之城小怪，重複X+1次造成全體4點傷害並獲得4點格擋)',
+                        run: function* (c) {
                             const victims = (c.enemies || []).filter(e => e !== c.attacker && e.hp > 0 && e.faction === 'deadcity');
                             c.log(`💀 ${c.attacker.name} 發動【亡靈斬擊】！`);
                             victims.forEach(v => {
@@ -243,13 +243,16 @@ export const DEADCITY_ENEMIES = {
                             });
                             const repeats = victims.filter(v => v.hp <= 0).length + 1;   // 連鎖(覺醒)造成的死亡也算
                             c.log(`💀 亡靈斬擊重複 ${repeats} 次：每次對全體造成 4 點傷害並獲得 4 點格擋！`);
+                            c.parryPlan(repeats);
                             for (let i = 0; i < repeats; i++) {
                               const alive = c.cs.getAliveParty();
                               if (alive.length === 0 || c.attacker.hp <= 0) break;
-                              alive.forEach(m => { if (m.hp > 0) c.cs.applyDamageToTarget(m, 4, c.log, c.enemies, c.attacker); });
-                              c.attacker.block = (c.attacker.block || 0) + 4;
+                              if (i > 0) yield* c.step();
+                              const parried = yield* c.parry(`r${i}`);
+                              if (!parried) alive.forEach(m => { if (m.hp > 0) c.cs.applyDamageToTarget(m, 4, c.log, c.enemies, c.attacker); });
+                              c.attacker.block = (c.attacker.block || 0) + 4;   // 自身格擋不受彈反影響
                             }
-                        } 
+                        }
                     },
 
                 ];

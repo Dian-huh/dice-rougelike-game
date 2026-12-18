@@ -16,7 +16,7 @@ const FLAME_GLASS_DATA = Object.assign(Object.create(BASE_ENEMY), {
 
     getIntent(turnCount, speedDice, self) {
         const doubleAttack = {
-            id: 'DOUBLE_ATTACK', type: 'ATTACK', value: (this.atk)/2, hits: 2, canCrit: true, effects: ['attack'], parry: 'red',
+            id: 'DOUBLE_ATTACK', type: 'ATTACK', value: (this.atk)/2, hits: 2, canCrit: true, effects: ['attack'], parry: 'red', parryTiming: { preset: 'fast' },
             desc: `⚔️ 普攻 (造成 2 次 ${this.atk/2} 點傷害)`
         };
         if (this.isBreak) return doubleAttack;
@@ -217,7 +217,7 @@ export const BANDIT_ENEMIES = {
 
             return Phaser.Utils.Array.GetRandom([
                 normalAttack,
-                { id: 'FLAME_FIST', type: 'ATTACK', value: this.atk, canCrit: true, statusEffect: { type: 'burn', stacks: 3 }, effects: ['attack'], parry: 'red', desc: `🔥 炎拳 (造成 ${this.atk} 點傷害並給予3層灼燒)` }
+                { id: 'FLAME_FIST', type: 'ATTACK', value: this.atk, canCrit: true, statusEffect: { type: 'burn', stacks: 3 }, effects: ['attack'], parry: 'red', parryTiming: { preset: 'standard' }, desc: `🔥 炎拳 (造成 ${this.atk} 點傷害並給予3層灼燒)` }
             ]);
         }
     }),

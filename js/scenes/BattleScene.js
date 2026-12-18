@@ -18,6 +18,7 @@ import { getIntentIcon } from '../systems/IntentIcon.js';
 import { STATUS_ICONS, STATUS_ICON_DEFAULT } from '../data/statusIcons.js';
 import { ExSystem } from '../systems/ExSystem.js';
 import { GuardSystem } from '../systems/GuardSystem.js';
+import { ParryInput } from '../systems/ParryInput.js';
 
 // ============================================================
 // 🟢 戰報逐行播放：遊戲邏輯仍是「一瞬間結算完」，但訊息會排隊、一句一句慢慢顯示。
@@ -129,6 +130,10 @@ export class BattleScene extends Phaser.Scene {
             : ev.type === 'BREAK' ? { type: 'BREAK', target: ev.target }
             : { type: 'HIT', ev }));
         this.events.once('shutdown', () => CombatSystem.setHitListener(null));
+        this._parryMarkObj = null;
+        this.parryInput = new ParryInput(this);
+        this.parryInput.attach();
+        this.events.once('shutdown', () => { this.parryInput.detach(); this._clearParryMark(); });
 
         // 🟢 新增：目標選擇 / 攻擊骰結算狀態機相關旗標
         this.isPickingTarget = false;
@@ -1412,6 +1417,36 @@ export class BattleScene extends Phaser.Scene {
         this._floatText(a.x, a.y - a.h * 0.35, 'BREAK!', '#ffcc33', 72);
     }
 
+        // 彈反呈現的唯一掛點：之後換音效、特效只改這裡，判定邏輯不受影響
+    // kind: cue(驚嘆號出現) | open(窗口開啟) | close | success | timeout | whiff
+    _parryFx(kind, p = {}) {
+        const a = p.executor && this._anchorCache.get(p.executor);
+        switch (kind) {
+            case 'cue':     this._parryMark(p.executor, p.warn ? 0xff9933 : 0xff3333, false); break;   // 橘＝還不能按
+            case 'open':    this._parryMark(p.executor, 0xff3333, true); break;                         // 紅＋放大＝現在
+            case 'close':   this._clearParryMark(); break;
+            case 'success': if (a) this._floatText(a.x, a.y - a.h * 0.5, '彈反！', '#66ff99', 56); break;
+            default: break;   // timeout / whiff：先不做呈現
+        }
+    }
+
+    _parryMark(executor, color, pop) {
+        const a = this._anchorCache.get(executor);
+        if (!a) return;
+        if (!this._parryMarkObj) {
+            const c = this.add.container(a.x, a.y - a.h / 2 - 42).setDepth(1650);
+            c.bg = this.add.circle(0, 0, 34, color).setStrokeStyle(4, 0xffffff);
+            c.add([c.bg, this.add.text(0, 0, '!', { fontSize: '48px', fill: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5)]);
+            this._parryMarkObj = c;
+        }
+        this._parryMarkObj.bg.setFillStyle(color);
+        if (pop) this.tweens.add({ targets: this._parryMarkObj, scale: { from: 1.5, to: 1 }, duration: 120 });
+    }
+
+    _clearParryMark() {
+        if (this._parryMarkObj) { this._parryMarkObj.destroy(); this._parryMarkObj = null; }
+    }
+
     // 飄字放在場景層（不放進會被重建的容器），所以畫面刷新不會把它清掉
     _floatText(x, y, str, color, size) {
         const k = this._fxScale();
@@ -1592,6 +1627,18 @@ export class BattleScene extends Phaser.Scene {
                     this._runAttackStep(resumeFn(payload), resumeFn, onDone);
                 });
             });      
+        } else if (step.type === 'NEED_PARRY') {
+            this.whenLogIdle(() => {
+                this._uiDirty = true;
+                this._flushUI();           // 前面的傷害先刷新到畫面
+                this._stepPaused = true;   // 窗口期間鎖住出牌、技能、暫停選單
+                PauseMenu.close(this);
+                this.parryInput.open(step, (parried) => {
+                    this._stepPaused = false;
+                    this._beginSequence();
+                    this._runAttackStep(resumeFn({ parried }), resumeFn, onDone);
+                });
+            });
         } else if (step.type === 'ACTION_UPDATE') {
             CombatSystem.reapPartyDeaths();
             this.updateUI();

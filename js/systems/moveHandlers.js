@@ -94,6 +94,8 @@ MOVE_HANDLERS.attack = function* (ctx, intent) {
     for (let i = 0; i < hitCount; i++) {
         if (targets.every(t => t.hp <= 0)) break;
         if (i > 0 && ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
+        const parried = yield* ctx.parrySeg(0, i);
+        if (parried) continue;   // 這一擊被彈掉：不算傷害、不消耗額外傷害加成、不判爆擊
 
         let baseDmg = (R(intent.value, ctx) || attacker.atk || 0) + EffectEngine.getLiveStatBonus(attacker, 'atk');
         if (attacker.nextDamageBonus) {
@@ -153,11 +155,13 @@ MOVE_HANDLERS.damage = function* (ctx, intent) {
     let struck = false;   // 已打出第一擊後，之後每一擊之前才暫停（含換目標）
     for (const t of ctx.targets) {
         const strikes = shared || resolveStrikes(t);
-        for (const dmg of strikes) {
+        for (let si = 0; si < strikes.length; si++) {
+            const dmg = strikes[si];
             for (let i = 0; i < hits; i++) {
                 if (t.hp <= 0) break;
                 if (struck && ctx.stepwise) yield { type: 'PAUSE', ms: STEPWISE_DELAY_MS };
                 struck = true;
+                if (yield* ctx.parrySeg(si, i)) continue;
                 ctx.cs.applyDamageToTarget(t, dmg, ctx.log, ctx.enemies, ctx.attacker, opts);
             }
         }

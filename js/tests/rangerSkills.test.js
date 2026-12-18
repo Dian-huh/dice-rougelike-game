@@ -8,7 +8,7 @@ import { provisionalAssault } from '../characters/ranger/elementArrows.js';
 const noLog = () => {};
 const foe = (extra = {}) => ({ name: '敵', hp: 100, maxHp: 100, ...extra });
 function ranger(extra = {}) {
-    const h = { ...RANGER_DATA, elementArrows: {}, activeEffects: [], hit: 1, ...extra };
+    const h = { ...RANGER_DATA, atk: 4, elementArrows: {}, activeEffects: [], hit: 1, ...extra };
     CombatSystem.setActiveParty([h]);
     return h;
 }

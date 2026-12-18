@@ -27,6 +27,7 @@ DEBUG.listEnemies()
 | `DEBUG.giveCard(cardId, opts)` | 將指定卡片加入牌組；可使用各角色起始牌組的卡片 ID（如 `YX_06`），起始牌組卡預設持有者為所屬角色；戰鬥中會直接放入手牌。`opts.count` 指定張數（預設 `1`），`opts.ownerId` 指定持有角色。 | `DEBUG.giveCard('card_id', { count: 2 })` |
 | `DEBUG.setIntent(enemyIndex, intentId, opts)` | 強制指定戰鬥中敵人的招式；`opts` 可先設定敵人狀態以滿足招式條件。 | `DEBUG.setIntent(0, 'HEAT_WAVE', { ct: 4 })` |
 | `DEBUG.forceStepwise` | 設為 `true` 強制採逐步攻擊流程；設回 `false` 關閉。這是屬性，不是函式。 | `DEBUG.forceStepwise = true` |
+| `DEBUG.parryWindowMs` | 設為 `3000` 可將彈反視窗拉長方便手動測試；設回 `0` 則使用招式自己的彈反視窗。這是屬性，不是函式。 | `DEBUG.parryWindowMs = 3000` |
 
 追擊視窗只要有敵人進入 Break 就會出現。測試時可用 `DEBUG.setEx(index, 9999)` 充滿劍豪的 EX，再發動劍豪 EX 讓敵人進入 Break。
 
@@ -52,6 +53,6 @@ DEBUG.listEnemies()
 | `DEBUG.listLegacyMoves()` | 列出尚未遷移為 `effects` 或 `run` 寫法的敵人招式。 | `DEBUG.listLegacyMoves()` |
 | `DEBUG.listParry()` | 列出每隻敵人每個招式的 `parry` 標記，並自動檢查一般小怪（非 `isBoss`、非四門衛）不得有任何標記。 | `DEBUG.listParry()` |
 | `DEBUG.compareMoves(opts)` | 以固定隨機種子執行敵人招式測試，並可存快照或與快照比對。`opts.enemyId` 可限縮敵人；`opts.save` 儲存快照；`opts.against` 指定比對快照。 | `DEBUG.compareMoves({ save: 'baseline' })`<br>`DEBUG.compareMoves({ against: 'baseline', enemyId: 'goblin' })` |
-| `DEBUG.compareBattle(opts)` | 以固定隨機種子執行整場戰鬥對照。`opts.save` 儲存快照；`opts.against` 指定比對快照；`opts.caseId` 限定案例；`opts.multi: true` 加入多人案例；`opts.hit: true` 只執行「命中案例組」（成員命中小於 1，含擲命中的隨機消耗，與一般案例分開，需使用獨立基準，建議 `post_e6_hit`）。案例可使用 `hit`（成員命中，預設 `1`）與 `dodgeCount`（開局閃避次數）。 | `DEBUG.compareBattle({ save: 'baseline', multi: true })`<br>`DEBUG.compareBattle({ against: 'baseline', caseId: 'boss_dragon' })`<br>`DEBUG.compareBattle({ save: 'post_e6_hit', hit: true })` |
+| `DEBUG.compareBattle(opts)` | 以固定隨機種子執行整場戰鬥對照。`opts.save` 儲存快照；`opts.against` 指定比對快照；`opts.caseId` 限定案例；`opts.multi: true` 加入多人案例；`opts.hit: true` 只執行「命中案例組」（成員命中小於 1，含擲命中的隨機消耗，與一般案例分開，需使用獨立基準，建議 `post_e6_hit`）。`opts.parry: 'never'` 執行不彈反案例並以原案例 ID／種子對照舊快照；`opts.parry: 'always'` 執行 Boss 與四門衛彈反案例，只檢查例外及流程是否完成，不比舊基準。案例可使用 `hit`（成員命中，預設 `1`）與 `dodgeCount`（開局閃避次數）。 | `DEBUG.compareBattle({ save: 'baseline', multi: true })`<br>`DEBUG.compareBattle({ against: 'post_q3a', parry: 'never' })`<br>`DEBUG.compareBattle({ parry: 'always' })`<br>`DEBUG.compareBattle({ save: 'post_e6_hit', hit: true })` |
 
 `compareMoves` 與 `compareBattle` 的快照存在瀏覽器 `localStorage`，不同快照名稱互不覆蓋。這些對照測試可能執行大量案例，請預留執行時間。

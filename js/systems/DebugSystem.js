@@ -264,6 +264,25 @@ const BATTLE_CASES_FOLLOWUP = [
     { id: 'followup_boss_dragon', party: ['swordsman'],                   followup: 'always', enemies: ['black_dragon'] },
 ];
 
+// 彈反案例組：parry 預設 'never'（與舊基準零差異）；'always' 只驗證無例外且不卡住
+const BATTLE_CASES_PARRY_NEVER = [
+    { id: 'parry_never_boundary_boss',  baselineId: 'ranger_boss_boundary', parry: 'never', party: ['ranger'],            enemies: ['boundary_guardian'] },
+    { id: 'parry_never_boss_knight',    baselineId: 'boss_knight',           parry: 'never', party: ['swordsman'],         enemies: ['corpse_knight'] },
+    { id: 'parry_never_boundary_four',  baselineId: 'boundary_four',          parry: 'never', party: ['swordsman'],         enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'parry_never_multi_knight',   baselineId: 'multi_boss',             parry: 'never', party: ['hero', 'swordsman'], enemies: ['corpse_knight'] },
+    { id: 'parry_never_multi_boundary', baselineId: 'multi_ranger_boundary',  parry: 'never', party: ['hero', 'ranger'],    enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+];
+
+const BATTLE_CASES_PARRY_ALWAYS = [
+    { id: 'parry_always_boundary_boss',  party: ['ranger'],            parry: 'always', enemies: ['boundary_guardian'] },
+    { id: 'parry_always_boss_knight',    party: ['swordsman'],         parry: 'always', enemies: ['corpse_knight'] },
+    { id: 'parry_always_boundary_four',  party: ['swordsman'],         parry: 'always', enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+    { id: 'parry_always_multi_knight',   party: ['hero', 'swordsman'], parry: 'always', enemies: ['corpse_knight'] },
+    { id: 'parry_always_multi_boundary', party: ['hero', 'ranger'],    parry: 'always', enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
+];
+
+const BATTLE_CASES_PARRY = [...BATTLE_CASES_PARRY_NEVER, ...BATTLE_CASES_PARRY_ALWAYS];
+
 function snapBattleEntity(e) {
     const o = snapEntity(e);
     ['swordIntent', 'stance', 'insightStacks', 'arrows', 'elementArrows', 'thunderSpearMark','ap'].forEach(k => {
@@ -274,7 +293,7 @@ function snapBattleEntity(e) {
 }
 
 function runBattleCase(c) {
-    const key = `battle|${c.id}`;
+    const key = `battle|${c.baselineId || c.id}`;
     const prev = {
         party: CombatSystem._activeParty, enemies: CombatSystem._activeEnemies, log: CombatSystem._battleLog,
         team: CombatSystem._activeTeam, roster: CombatSystem._roster, handler: CombatSystem._memberDeathHandler,
@@ -322,6 +341,7 @@ function runBattleCase(c) {
                             step = AttackFlowSystem.resume(ctx, c.followup === 'always'
                                 ? { follower: step.candidates[0], target: step.targets[0] } : { skip: true });
                         }
+                        else if (step.type === 'NEED_PARRY') step = AttackFlowSystem.resume(ctx, { parried: (c.parry ?? 'never') === 'always' });
                         else throw new Error(`未知的 step 類型: ${step.type}`);
                     }
                     CombatSystem.reapPartyDeaths();
@@ -377,6 +397,7 @@ function diffBattle(a, b) {
 
 export const DebugSystem = {
     forceStepwise: false,
+    parryWindowMs: 0,   // 設成 3000 可拉長窗口方便手動測試；0＝用招式自己的值
     profileUI: false,
     _game: null,
     init(game) { this._game = game; },
@@ -680,7 +701,11 @@ export const DebugSystem = {
     },
 
     compareBattle(opts = {}) {
-        const cases = (opts.followup ? BATTLE_CASES_FOLLOWUP
+        const parryCases = opts.parry === 'never' ? BATTLE_CASES_PARRY_NEVER
+            : opts.parry === 'always' ? BATTLE_CASES_PARRY_ALWAYS
+            : BATTLE_CASES_PARRY;
+        const cases = (opts.parry ? parryCases
+            : opts.followup ? BATTLE_CASES_FOLLOWUP
             : opts.hit ? BATTLE_CASES_HIT
             : [...BATTLE_CASES, ...(opts.multi ? BATTLE_CASES_MULTI : [])])
             .filter(c => !opts.caseId || c.id === opts.caseId);
@@ -710,12 +735,15 @@ export const DebugSystem = {
             } catch (e) { console.error('⚠️ 存入 localStorage 失敗（可能超過容量）：', e); }
         }
 
-        if (opts.against) {
+        if (opts.against && opts.parry !== 'always') {
             const raw = localStorage.getItem(BATTLE_SNAP_PREFIX + opts.against);
             if (!raw) { console.error(`⚠️ 找不到戰鬥快照 [${opts.against}]`); return { ok: false }; }
             const full = JSON.parse(raw);
-            const other = Object.fromEntries(Object.entries(full).filter(([k]) => k in passA));
-            const diffs = diffBattle(passA, other);
+            const compareA = opts.parry === 'never'
+                ? Object.fromEntries(cases.map(c => [c.baselineId || c.id, passA[c.id]]))
+                : passA;
+            const other = Object.fromEntries(Object.entries(full).filter(([k]) => k in compareA));
+            const diffs = diffBattle(compareA, other);
             const missing = diffs.filter(d => d.what === '只存在於 A').length;
             const real = diffs.filter(d => d.what !== '只存在於 A');
             if (real.length === 0) {
@@ -726,7 +754,10 @@ export const DebugSystem = {
             }
             return { ok: real.length === 0 && missing === 0, diffs };
         }
-        return { ok: true, cases: cases.length };
+        if (opts.against && opts.parry === 'always') {
+            console.log('ℹ️ parry: always 只檢查例外與流程完成，不與舊快照比對');
+        }
+        return { ok: errs.length === 0, cases: cases.length, errors: errs };
     },
 
     // 🧪 Step 1：驗證 MoveRunner 骨架本身（用臨時 handler，不依賴任何真實招式）

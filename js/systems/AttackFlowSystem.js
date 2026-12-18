@@ -98,6 +98,7 @@ export const AttackFlowSystem = {
             return this._handleEmbeddedSoloResult(ctx, this.resumeSolo(ctx, payload));
         }
         if (flow.stage === 'WAIT_ENEMY_STEP') return this._advanceEnemyRun(ctx) || this._nextActor(ctx);
+        if (flow.stage === 'WAIT_PARRY') return this._advanceEnemyRun(ctx, !!(payload && payload.parried)) || this._nextActor(ctx);
         if (flow.stage === 'WAIT_FOLLOWUP') return this._handleEmbeddedFollowUpResult(ctx, this.resumeFollowUp(ctx, payload));
         if (flow.stage === 'WAIT_UPDATE') return this._startAction(ctx);
         return { type: 'DONE' };
@@ -551,12 +552,18 @@ export const AttackFlowSystem = {
         return null;
     },
 
-    _advanceEnemyRun(ctx) {
+    _advanceEnemyRun(ctx, resumeValue) {
         const flow = ctx._flow;
-        const r = flow.enemyRun.next();
+        const r = flow.enemyRun.next(resumeValue);
         if (!r.done) {
+            const v = r.value || {};
+            if (v.type === 'PARRY') {
+                flow.stage = 'WAIT_PARRY';
+                return { type: 'NEED_PARRY', executor: v.executor, key: v.key, idx: v.idx, intentId: v.intentId,
+                         windowMs: v.windowMs, gapMs: v.gapMs, warnMs: v.warnMs, attacker: flow.enemyActor };
+            }
             flow.stage = 'WAIT_ENEMY_STEP';
-            return { type: 'WAIT_DELAY', ms: (r.value && r.value.ms) || 0 };
+            return { type: 'WAIT_DELAY', ms: v.ms || 0 };
         }
         flow.enemyRun = null;
         CombatSystem.tickEnemyDOT(flow.enemyActor, (m) => ctx.log(m, 'enemy'));

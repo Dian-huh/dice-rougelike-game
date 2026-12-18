@@ -6,7 +6,7 @@ import { EffectEngine } from '../../systems/EffectEngine.js';
 
 // 黑龍招式（Break 池與常規池共用，避免重複貼同一份宣告）
 const BD = {
-    claw: () => ({ id: 'CLAW', type: 'ATTACK', value: 3, hits: 2, canCrit: true, effects: ['attack'], parry: 'red', desc: '🐾 爪擊 (造成 2 次 3 點傷害)' }),
+    claw: () => ({ id: 'CLAW', type: 'ATTACK', value: 3, hits: 2, canCrit: true, effects: ['attack'], parry: 'red', parryTiming: { preset: 'fast' }, desc: '🐾 爪擊 (造成 2 次 3 點傷害)' }),
     charge: () => ({
         id: 'CHARGE', type: 'BUFF', desc: '✨ 蓄力 (獲得 1CT，回復 7 點血量)',
         effects: ['ct', 'heal'], ct: 1, heal: 7,
@@ -236,6 +236,8 @@ export const FOREST_ENEMIES = {
                     id: 'WILD_THRASH',
                     type: 'ATTACK',
                     parry: 'purple',
+                    parryRun: true,
+                    parryTiming: { preset: 'heavy', warns: [500] },
                     parryHint: '連續攻擊及最後的全體攻擊需留意招架時機。',
                     desc: `🔨 亂砸 (執行 3 次 ${this.atk} 點傷害，然後造成 1 次全體爆擊傷害)`,
                     run: function* (c) {
@@ -258,9 +260,13 @@ export const FOREST_ENEMIES = {
                         if (survivors.length > 0) {
                             c.log(`💥 凝聚狂暴力量，發動終結全體爆擊！`);
                             const critDmg = critDamage(c);
-                            for (let k = 0; k < survivors.length; k++) {     // ← forEach 改 for，才能逐人暫停
-                                yield* c.step();                              // ← 新增（最後一擊與全體爆擊之間、每位成員之間）
-                                c.cs.applyDamageToTarget(survivors[k], critDmg, c.log, c.enemies, c.attacker, { crit: true });
+                            c.parryPlan(1);
+                            const parried = yield* c.parry('final');
+                            if (!parried) {
+                                for (let k = 0; k < survivors.length; k++) {
+                                    yield* c.step();
+                                    c.cs.applyDamageToTarget(survivors[k], critDmg, c.log, c.enemies, c.attacker, { crit: true });
+                                }
                             }
                         }
                     }
