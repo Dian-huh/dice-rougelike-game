@@ -281,5 +281,6 @@ export class MoveRunner {
            if (!basis && intent.scope === 'ALL') basis = cs.getAliveParty().filter(m => ctx.hitPlan.get(m) !== false);
            cs.applyBossHealOnSpecial(attacker, basis || target, safeLog);
        }
+       return { fullParry: !!ctx.interrupted };
     }
 }

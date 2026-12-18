@@ -281,6 +281,11 @@ const BATTLE_CASES_PARRY_ALWAYS = [
     { id: 'parry_always_multi_boundary', party: ['hero', 'ranger'],    parry: 'always', enemies: ['shield_guardian', 'sword_guardian', 'staff_guardian', 'crossbow_guardian'] },
 ];
 
+const BATTLE_CASES_PARRY_SWITCH_ALWAYS = [
+    { id: 'parry_switch_always_boundary_boss', party: ['hero', 'ranger'],    parry: 'always', switch: 'always', enemies: ['boundary_guardian'] },
+    { id: 'parry_switch_always_boss_knight',  party: ['hero', 'swordsman'], parry: 'always', switch: 'always', enemies: ['corpse_knight'] },
+];
+
 const BATTLE_CASES_PARRY = [...BATTLE_CASES_PARRY_NEVER, ...BATTLE_CASES_PARRY_ALWAYS];
 
 function snapBattleEntity(e) {
@@ -342,6 +347,7 @@ function runBattleCase(c) {
                                 ? { follower: step.candidates[0], target: step.targets[0] } : { skip: true });
                         }
                         else if (step.type === 'NEED_PARRY') step = AttackFlowSystem.resume(ctx, { parried: (c.parry ?? 'never') === 'always' });
+                        else if (step.type === 'NEED_SWITCH') step = AttackFlowSystem.resume(ctx, c.switch === 'always' ? { follower: step.candidates[0], target: step.target } : { skip: true });
                         else throw new Error(`未知的 step 類型: ${step.type}`);
                     }
                     CombatSystem.reapPartyDeaths();
@@ -702,6 +708,7 @@ export const DebugSystem = {
 
     compareBattle(opts = {}) {
         const parryCases = opts.parry === 'never' ? BATTLE_CASES_PARRY_NEVER
+            : opts.parry === 'always' && opts.switch === 'always' ? BATTLE_CASES_PARRY_SWITCH_ALWAYS
             : opts.parry === 'always' ? BATTLE_CASES_PARRY_ALWAYS
             : BATTLE_CASES_PARRY;
         const cases = (opts.parry ? parryCases

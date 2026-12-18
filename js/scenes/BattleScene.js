@@ -609,6 +609,7 @@ export class BattleScene extends Phaser.Scene {
     _applyMarker(meta) {
         if (meta.type === 'HIT') { this._applyHitMarker(meta.ev); return; }
         if (meta.type === 'BREAK') { this._playBreakFx(meta.target); return; }
+        if (meta.type === 'PARRY_FULL') { this._parryFx('full', meta); return; }
         if (meta.type !== 'TURN_ORDER') return;   // HOLD：只佔時間，沒有畫面動作
         this._flowTimeline = meta.done ? null : meta;
         this._drawTimelineBar();
@@ -1426,6 +1427,11 @@ export class BattleScene extends Phaser.Scene {
             case 'open':    this._parryMark(p.executor, 0xff3333, true); break;                         // 紅＋放大＝現在
             case 'close':   this._clearParryMark(); break;
             case 'success': if (a) this._floatText(a.x, a.y - a.h * 0.5, '彈反！', '#66ff99', 56); break;
+            case 'full': {
+                const t = this._anchorCache.get(p.attacker);
+                if (t && this._fxOn()) this._floatText(t.x, t.y - t.h * 0.4, '完全彈反！', '#ffe066', 72);
+                break;
+            }
             default: break;   // timeout / whiff：先不做呈現
         }
     }
@@ -1627,6 +1633,17 @@ export class BattleScene extends Phaser.Scene {
                     this._runAttackStep(resumeFn(payload), resumeFn, onDone);
                 });
             });      
+        } else if (step.type === 'NEED_SWITCH') {
+            this.whenLogIdle(() => {
+                this._uiDirty = true;
+                this._flushUI();
+                this.promptFollowUp({ ...step, stage: 1, targets: [step.target],
+                    title: `⚡ 完全彈反！Switch 突襲 → ${step.target.name}（消耗 ${step.cost} AP）` },
+                    (payload) => {
+                        this._beginSequence();
+                        this._runAttackStep(resumeFn(payload), resumeFn, onDone);
+                    });
+            });
         } else if (step.type === 'NEED_PARRY') {
             this.whenLogIdle(() => {
                 this._uiDirty = true;

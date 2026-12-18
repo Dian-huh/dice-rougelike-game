@@ -454,7 +454,7 @@ export class CombatSystem {
     static *executeEnemyIntentSteps(attacker, intent, target, logCallback, enemies, pausable = false) {
         const owns = this._beginEnemyAction(typeof logCallback === 'function' ? logCallback : null);
         try {
-            yield* this._executeEnemyIntentStepsInner(attacker, intent, target, logCallback, enemies, pausable);
+            return yield* this._executeEnemyIntentStepsInner(attacker, intent, target, logCallback, enemies, pausable);
         } finally {
             if (owns) this._endEnemyAction();
         }
@@ -487,12 +487,13 @@ export class CombatSystem {
         // 🟢 MoveRunner 分流：有 effects / run 宣告的招式走通用執行器，其餘維持下方舊 if 鏈
         if (Array.isArray(intent.effects) || typeof intent.run === 'function') {
             this.beginFx(attacker, intent.hitFx);
+            let result;
             try {
-                yield* MoveRunner.executeSteps(this, attacker, target, intent, safeLog, enemies, pausable);
+                result = yield* MoveRunner.executeSteps(this, attacker, target, intent, safeLog, enemies, pausable);
             } finally {
                 this.endFx();
             }
-            return;
+            return result;
         }
 
         // 所有招式都應已宣告 effects/run，或在上方有專屬分支；走到這裡代表有招式漏掛

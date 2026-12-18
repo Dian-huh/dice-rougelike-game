@@ -158,7 +158,7 @@ export class UIInteractionSystem {
 
                 c.add(scene.add.rectangle(pp.x, pp.y, W, H, 0x000000, 0.95).setStrokeStyle(S(2), 0xffcc00));
                 c.add(scene.add.text(pp.x, top + 36,
-                    `⚔️ 破防追擊！${cfg.stage === 2 ? '（追加）' : ''}消耗 ${cfg.cost} AP`,
+                    cfg.title || `⚔️ 破防追擊！${cfg.stage === 2 ? '（追加）' : ''}消耗 ${cfg.cost} AP`,
                     { fontSize: px(17), fill: '#ffcc00' }).setOrigin(0.5));
 
                 // 倒數條

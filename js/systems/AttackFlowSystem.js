@@ -6,7 +6,8 @@ import { CombatSystem } from './CombatSystem.js';
 import { EffectEngine } from './EffectEngine.js';
 import { MoveRunner } from './MoveRunner.js';
 import { GuardSystem } from './GuardSystem.js';
-import { FollowUpSystem, FOLLOWUP_WINDOW_MS, FOLLOWUP_COSTS } from './FollowUpSystem.js';
+import { FollowUpSystem, FOLLOWUP_WINDOW_MS, FOLLOWUP_COSTS, SWITCH_COST } from './FollowUpSystem.js';
+
 
 export const AttackFlowSystem = {
     // ============================================================
@@ -99,6 +100,12 @@ export const AttackFlowSystem = {
         }
         if (flow.stage === 'WAIT_ENEMY_STEP') return this._advanceEnemyRun(ctx) || this._nextActor(ctx);
         if (flow.stage === 'WAIT_PARRY') return this._advanceEnemyRun(ctx, !!(payload && payload.parried)) || this._nextActor(ctx);
+        if (flow.stage === 'WAIT_SWITCH') return this._afterSwitch(ctx, payload) || this._nextActor(ctx);
+        if (flow.stage === 'WAIT_ENEMY_FOLLOWUP') {
+            const r = this.resumeFollowUp(ctx, payload);
+            if (r.type === 'NEED_FOLLOWUP') return r;
+            return this._finishEnemyAction(ctx) || this._nextActor(ctx);
+        }
         if (flow.stage === 'WAIT_FOLLOWUP') return this._handleEmbeddedFollowUpResult(ctx, this.resumeFollowUp(ctx, payload));
         if (flow.stage === 'WAIT_UPDATE') return this._startAction(ctx);
         return { type: 'DONE' };
@@ -497,33 +504,59 @@ export const AttackFlowSystem = {
             return { type: 'DONE' };
         }
         CombatSystem.spendAp(follower, cost, (m, s) => ctx.log(m, s));
-        this.runFollowUp(ctx, follower, target);
+        this.runFollowUp(ctx, follower, target, fu.stage);
         fu.target = target;
         fu.stage += 1;
         if (fu.stage > FOLLOWUP_COSTS.length) { ctx._fu = null; return { type: 'DONE' }; }
         return this._followUpNext(ctx);
     },
 
-    // 一次獨立的攻擊骰行動：不吃指定骰／連打／威壓／重骰，不觸發新的追擊（追擊者仍會因 Break 補 AP）
-    runFollowUp(ctx, follower, target) {
-        const face = FollowUpSystem.rollFace(follower);
-        const skill = face && follower.diceSkills[face];
-        if (!skill) { ctx.log(`⚠️ ${follower.name} 沒有可用的攻擊型骰面，追擊落空`, 'system'); return; }
-        const rawScope = skill.scope;
-        const scope = (typeof rawScope === 'function' ? rawScope(follower) : rawScope) || 'SINGLE_ENEMY';
-        ctx.log(`⚔️ ${follower.name} 發動【破防追擊】→ ${target.name}！擲出 [${face}] 點：${skill.name}`, 'player');
-        const flowState = { actor: follower, pendingReattacks: 0 };   // 再攻擊在追擊中不觸發
-        CombatSystem._followUpActive = true;
+        // 優先用角色專屬招式；沒有則等機率擲一個攻擊型骰面。不吃指定骰／連打／威壓／重骰，不觸發再攻擊
+    // opts: { source: 'followup' | 'switch', stage }。追擊造成的 Break 不再觸發新追擊，Switch 造成的會
+    runAssault(ctx, follower, target, opts = {}) {
+        const { source = 'followup', stage = 1 } = opts;
+        const isSwitch = source === 'switch';
+        const label = isSwitch ? '【Switch 突襲】' : '【破防追擊】';
+        const move = FollowUpSystem.assaultMove(follower, stage);
+        if (!isSwitch) CombatSystem._followUpActive = true;
         try {
-            if (scope === 'SINGLE_ENEMY') {
-                this._executePlayerDiceActionCore(ctx, face, target, flowState, !!target.isFlying);
+            if (move) {
+                ctx.log(`⚔️ ${follower.name} 發動${label}→ ${target.name}！${move.name}`, 'player');
+                this._executeAssaultMove(ctx, follower, target, move, { source, stage });
             } else {
-                this._executePlayerDiceActionCore(ctx, face, null, flowState);
+                const face = FollowUpSystem.rollFace(follower);
+                const skill = face && follower.diceSkills[face];
+                if (!skill) { ctx.log(`⚠️ ${follower.name} 沒有可用的攻擊型骰面，${isSwitch ? '突襲' : '追擊'}落空`, 'system'); return; }
+                const rawScope = skill.scope;
+                const scope = (typeof rawScope === 'function' ? rawScope(follower) : rawScope) || 'SINGLE_ENEMY';
+                ctx.log(`⚔️ ${follower.name} 發動${label}→ ${target.name}！擲出 [${face}] 點：${skill.name}`, 'player');
+                const flowState = { actor: follower, pendingReattacks: 0 };
+                if (scope === 'SINGLE_ENEMY') this._executePlayerDiceActionCore(ctx, face, target, flowState, !!target.isFlying);
+                else this._executePlayerDiceActionCore(ctx, face, null, flowState);
             }
         } finally {
-            CombatSystem._followUpActive = false;
+            if (!isSwitch) CombatSystem._followUpActive = false;
             CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
         }
+    },
+
+    runFollowUp(ctx, follower, target, stage = 1) {
+        this.runAssault(ctx, follower, target, { source: 'followup', stage });
+    },
+
+    _executeAssaultMove(ctx, hero, target, move, opts) {
+        CombatSystem.setActingMember(hero);
+        const isRanged = typeof move.ranged === 'function' ? move.ranged(hero) : !!move.ranged;
+        const flyingTargets = (!isRanged && target.isFlying) ? [target] : [];
+        CombatSystem.beginFx(hero, move.hitFx);
+        const restore = CombatSystem.pushFlyingMissTargets(flyingTargets);
+        try {
+            move.execute(hero, target, CombatSystem, (m) => ctx.log(m, 'player'),
+                { actor: hero, pendingReattacks: 0 }, ctx.enemies, opts);
+        } finally {
+            try { CombatSystem.endFx(); } finally { restore(); }
+        }
+        CombatSystem.tickActionDOT(hero, (m) => ctx.log(m, 'player'));
     },
 
     _executePlayerDiceAction(ctx, dice, targetEnemy, savedFlyingState = null) {
@@ -566,9 +599,48 @@ export const AttackFlowSystem = {
             return { type: 'WAIT_DELAY', ms: v.ms || 0 };
         }
         flow.enemyRun = null;
+        const result = r.value;   // executeSteps 的回傳值
+        if (result && result.fullParry) {
+            if (typeof ctx.mark === 'function') ctx.mark({ type: 'PARRY_FULL', attacker: flow.enemyActor });
+            const sw = this._beginSwitch(ctx, flow.enemyActor);
+            if (sw) return sw;
+        }
+        return this._finishEnemyAction(ctx);
+    },
+
+    // 敵方這次行動的收尾：持續傷害 → 先發制人視窗 → 清除行動者
+    _finishEnemyAction(ctx) {
+        const flow = ctx._flow;
+        CombatSystem.setActingMember(null);
         CombatSystem.tickEnemyDOT(flow.enemyActor, (m) => ctx.log(m, 'enemy'));
         flow.enemyActor = null;
         CombatSystem.closeFirstStrikeWindow(CombatSystem.getLead());
         return null;
-    }
+    },
+
+    // 完全彈反後的 Switch：敵人該招已被打斷結束，所以不會與敵方行動範圍交錯
+    _beginSwitch(ctx, attacker) {
+        if (!attacker || attacker.hp <= 0) return null;
+        const candidates = CombatSystem.getParty().filter(m => FollowUpSystem.isEligible(m, SWITCH_COST));
+        if (candidates.length === 0) return null;
+        ctx._sw = { target: attacker };
+        ctx._flow.stage = 'WAIT_SWITCH';
+        return { type: 'NEED_SWITCH', cost: SWITCH_COST, target: attacker, candidates, windowMs: FOLLOWUP_WINDOW_MS };
+    },
+
+    // payload: { follower } 或 { skip: true }（放棄、逾時、無人可選皆不扣 AP）
+    _afterSwitch(ctx, payload = {}) {
+        const sw = ctx._sw;
+        ctx._sw = null;
+        const follower = payload && payload.follower;
+        if (sw && follower && !payload.skip && sw.target.hp > 0 && FollowUpSystem.isEligible(follower, SWITCH_COST)) {
+            CombatSystem.spendAp(follower, SWITCH_COST, (m, s) => ctx.log(m, s));
+            CombatSystem.clearBreakLog();
+            this.runAssault(ctx, follower, sw.target, { source: 'switch', stage: 1 });
+            const fu = this.beginFollowUp(ctx);   // 突襲打進 Break → 立刻跳追擊視窗
+            if (fu.type === 'NEED_FOLLOWUP') { ctx._flow.stage = 'WAIT_ENEMY_FOLLOWUP'; return fu; }
+        }
+        return this._finishEnemyAction(ctx);
+    },
+    
 };
