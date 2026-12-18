@@ -73,7 +73,10 @@ export function addElementArrow(member, key, n = 1) {
 
 // 隨機一種屬性箭（用 Phaser 的 GetRandom，測試種子可固定）
 export function pickRandomElementKey() {
-    return Phaser.Utils.Array.GetRandom(ELEMENT_KEYS);
+    if (globalThis.Phaser?.Utils?.Array?.GetRandom) {
+        return globalThis.Phaser.Utils.Array.GetRandom(ELEMENT_KEYS);
+    }
+    return ELEMENT_KEYS[Math.floor(Math.random() * ELEMENT_KEYS.length)];
 }
 
 // 對目標施加某種屬性箭的效果

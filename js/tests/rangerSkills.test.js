@@ -68,6 +68,14 @@ test('破甲箭：箭矢不足時改為閃避+2、箭矢+1', () => {
     assert.equal(h.diceSkills[4].scope(h), 'SINGLE_ENEMY');
 });
 
+test('虹弓：造成傷害後隨機獲得 2 層屬性箭', () => {
+    const h = ranger(), e = foe();
+    h.assaultMoves[1].execute(h, e, CombatSystem, noLog, {}, [e]);
+    assert.equal(e.hp, 96);
+    const total = Object.values(h.elementArrows).reduce((s, n) => s + n, 0);
+    assert.equal(total, 2);
+});
+
 test('傾瀉火力：X＝屬性箭種類＋箭矢數，扣層，效果依被扣層的屬性給予', () => {
     const h = ranger({ arrows: 3, elementArrows: { bleed: 2, shock: 1 } }), e = foe();
     dice(h, 6, [e]);

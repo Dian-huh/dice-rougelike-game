@@ -336,4 +336,40 @@ export const SWORDSMAN_DATA = {
             }
         }
     },
+
+    assaultMoves: {
+        1: {
+            name: '瓏月',
+            scope: 'SINGLE_ENEMY',
+            execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
+                const insightBonus = consumeInsightBonus(hero, log);   // 先消耗既有慧眼，再獲得新的
+                let atkVal = combatSys.getEffectiveAtk(hero) + insightBonus;
+                if (hero.forceCritThisTurn) {
+                    atkVal += combatSys.getEffectiveCritBonus(hero);
+                    log(`🌸 [花風・薄紅舞] 本回合必定爆擊生效！`);
+                }
+                log(`🌙 [瓏月] 造成 ${atkVal} 點傷害，劍意+2，獲得【慧眼】`);
+                combatSys.applyDamageToTarget(enemy, atkVal, log, null, null, { crit: !!hero.forceCritThisTurn });
+                applyPursuitBonus(hero, enemy, combatSys, log);
+                applyDrawnStanceBonus(hero, enemies, combatSys, log);
+                addSwordIntent(hero, 2);
+                hero.insightStacks = Math.min(1, (hero.insightStacks || 0) + 1);
+            }
+        },
+        2: {
+            name: '泡沫夢幻',
+            scope: 'SINGLE_ENEMY',
+            execute: (hero, enemy, combatSys, log, flowCtx, enemies) => {
+                const insightBonus = consumeInsightBonus(hero, log);
+                const atkVal = combatSys.getEffectiveAtk(hero) + insightBonus;
+                log(`🫧 [泡沫夢幻] 造成 3 次 ${atkVal} 點傷害，劍意-3`);
+                for (let i = 0; i < 3; i++) {
+                    if (enemy.hp <= 0) break;
+                    combatSys.applyDamageToTarget(enemy, atkVal, log);
+                }
+                combatSys.consumeSwordIntent(hero, 3);   // 走統一入口，EX 被動照常累積
+                applyDrawnStanceBonus(hero, enemies, combatSys, log);
+            }
+        }
+    },
 };

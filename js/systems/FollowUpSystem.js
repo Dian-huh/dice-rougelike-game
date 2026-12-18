@@ -29,8 +29,9 @@ export const FollowUpSystem = {
 
     // 專屬突襲招式：member.assaultMoves 為 [一段, 二段]（只有 1 個時兩段共用）；沒有則回傳 null，退回隨機攻擊型骰面
     assaultMove(member, stage = 1) {
-        const list = member.assaultMoves;
-        if (!Array.isArray(list) || list.length === 0) return null;
-        return list[Math.min(stage, list.length) - 1];
+        const m = member.assaultMoves;
+        if (!m) return null;
+        if (Array.isArray(m)) return m[Math.min(stage, m.length) - 1] || null;   // 測試用；正式資料請用物件
+        return m[stage] || m[1] || null;   // 沒有第 2 段時沿用第 1 段
     },
 };

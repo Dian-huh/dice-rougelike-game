@@ -142,4 +142,29 @@ export const HERO_DATA = {
             });
         }
     },
+    
+    // 破防追擊與 Switch 突襲專用招式：1＝一段追擊與 Switch，2＝二段追擊。聖痕被動（累計獲得層數給 EX）照常
+    assaultMoves: {
+        1: {
+            name: '追光',
+            scope: 'SINGLE_ENEMY',
+            execute: (hero, enemy, combatSys, log) => {
+                const dmg = combatSys.getEffectiveAtk(hero);
+                log(`✨ [追光] 造成 ${dmg} 點傷害，給予2層聖痕`);
+                combatSys.addStigma(hero, 2);
+                combatSys.applyDamageToTarget(enemy, dmg, log, null, null, { tags: ['聖痕'] });
+            }
+        },
+        2: {
+            name: '逐闇',
+            scope: 'SINGLE_ENEMY',
+            execute: (hero, enemy, combatSys, log) => {
+                const dmg = combatSys.getEffectiveAtk(hero) + combatSys.getEffectiveCritBonus(hero);
+                const heal = hero.stigma || 0;
+                log(`🌑 [逐闇] 造成 ${dmg} 點爆擊傷害${heal > 0 ? `，以 ${heal} 層聖痕為基礎回復我方全體` : ''}`);
+                combatSys.applyDamageToTarget(enemy, dmg, log, null, null, { tags: ['聖痕'], crit: true });
+                if (heal > 0) combatSys.getAliveParty().forEach(m => combatSys.applyHealTo(m, heal, log, hero));
+            }
+        }
+    },
 };

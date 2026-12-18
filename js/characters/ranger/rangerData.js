@@ -4,7 +4,8 @@ import { EffectEngine } from '../../systems/EffectEngine.js';
 import {
     ELEMENT_ARROWS, ELEMENT_MAX_STACKS, ELEMENT_KEYS,
     getElementKinds, getElementLayerTotal, spendArrows, addArrows,
-    applyElementEffect, provisionalAssault, shoot, procElementArrows
+    addElementArrow, pickRandomElementKey, applyElementEffect,
+    provisionalAssault, shoot, procElementArrows
 } from './elementArrows.js';
 
 export const RANGER_START_ARROWS = 2;
@@ -247,5 +248,35 @@ export const RANGER_DATA = {
                 });
             }
         }
-    }
+    },
+
+    assaultMoves: {
+        1: {
+            name: '虹弓',
+            scope: 'SINGLE_ENEMY',
+            ranged: true,
+            execute: (hero, enemy, cs, log, flowCtx, enemies) => {
+                const dmg = cs.getEffectiveAtk(hero);
+                log(`🌈 [虹弓] 射向 ${enemy.name}，造成 ${dmg} 點傷害`);
+                const hits = new Set();
+                shoot(cs, enemy, dmg, log, hits);
+                procElementArrows(cs, hero, hits, log, enemies);   // 先追擊，再獲得新的屬性箭
+                const key = pickRandomElementKey();
+                const n = addElementArrow(hero, key, 2);
+                log(`🌈 隨機獲得 ${ELEMENT_ARROWS[key].name} +${n}${n < 2 ? '（已達上限）' : ''}`);
+            }
+        },
+        2: {
+            name: '穿光',
+            scope: 'SINGLE_ENEMY',
+            ranged: true,
+            execute: (hero, enemy, cs, log, flowCtx, enemies) => {
+                const dmg = Math.round((cs.getEffectiveAtk(hero) + cs.getEffectiveCritBonus(hero)) * 1.5);
+                log(`✨ [穿光] 射向 ${enemy.name}，造成 ${dmg} 點爆擊傷害 (1.5 倍)`);
+                const hits = new Set();
+                shoot(cs, enemy, dmg, log, hits, { crit: true });
+                procElementArrows(cs, hero, hits, log, enemies);
+            }
+        }
+    },
 };
